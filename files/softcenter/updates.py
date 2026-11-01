@@ -17,6 +17,7 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
+from . import buildinfo
 from .security import SecurityDialog, pkg_info as sec_info, role as sec_role
 
 DAYS = [("Montag","Mon"),("Dienstag","Tue"),("Mittwoch","Wed"),("Donnerstag","Thu"),
@@ -1182,11 +1183,47 @@ class UpdatesPage(QWidget):
         self.load()
         if not r.returncode: self.flash("✓ Einstellungen gespeichert")
 
+    def heavy_note(self):
+        """Zeile unter der AUR-Liste: Welche Pakete bauen lange, und wie lange ungefähr?"""
+        if not getattr(self, "heavy", None): return ""
+        level = max(h[1] for h in self.heavy)
+        return "\n⏱ Bauen lange: %s – %s (aus dem Quelltext)" % (", ".join(h[0] for h in self.heavy), buildinfo.duration_text(level))
+
+    def ask_heavy(self):
+        """Vor einem AUR-Update mit langen Bauvorgängen fragen. Rückgabe: 'go', 'skip' oder None (abbrechen)."""
+        if not getattr(self, "heavy", None): return "go"
+        level = max(h[1] for h in self.heavy)
+        box = QMessageBox(self); box.setIcon(QMessageBox.Icon.Question); box.setWindowTitle("Das dauert")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # fragt pacman und das AUR nach fertigen Alternativen
+        try: alts = {h[0]: buildinfo.alternatives(h[0]) for h in self.heavy}
+        finally: QApplication.restoreOverrideCursor()
+        lines = []
+        for h in self.heavy:
+            lines.append("• %s – %s" % (h[0], h[2]))
+            lines += ["    ➜ " + a for a in alts[h[0]]]
+        box.setText("Diese AUR-Pakete werden aus dem Quelltext gebaut:\n\n%s\n\nDas dauert %s und lastet alle Kerne aus."
+                    % ("\n".join(lines), buildinfo.duration_text(level))
+                    + ("" if any(alts.values()) else "\n\nEine fertig gebaute Version habe ich nicht gefunden."))
+        go = box.addButton("Trotzdem aktualisieren", QMessageBox.ButtonRole.AcceptRole)
+        skip = box.addButton("Ohne diese Pakete", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return "go" if box.clickedButton() is go else "skip" if box.clickedButton() is skip else None
+
     def run_now(self):
-        if QMessageBox.question(self, "Update", "Update jetzt im Hintergrund starten?") == QMessageBox.StandardButton.Yes:
-            r = sh("pkexec", "/usr/bin/systemctl", "start", "--no-block", "auto-update.service")
-            if r.returncode: QMessageBox.warning(self, "Fehler", r.stderr or "Abgebrochen")
-            self.poll()
+        choice = self.ask_heavy()
+        if choice is None: return
+        if choice == "skip":      # dauerhaft auf die Ausnahmeliste, bis du sie wieder entfernst
+            names = [h[0] for h in self.heavy]
+            self.ignore.setText(norm_ignore(",".join([self.ignore.text()] + names)))
+            self.apply()
+            if not all(n in self.conf.get("IGNORE", "") for n in names): return
+        elif not getattr(self, "heavy", None) and QMessageBox.question(
+                self, "Update", "Update jetzt im Hintergrund starten?") != QMessageBox.StandardButton.Yes:
+            return
+        r = sh("pkexec", "/usr/bin/systemctl", "start", "--no-block", "auto-update.service")
+        if r.returncode: QMessageBox.warning(self, "Fehler", r.stderr or "Abgebrochen")
+        self.poll()
 
     def check_updates(self, silent=False):
         if self.procs: return
@@ -1234,6 +1271,10 @@ class UpdatesPage(QWidget):
             active = [l for l in lines if not skipped(l)]
             n_skip = len(lines) - len(active)
             lines = [l if not skipped(l) or "[ignor" in l else l + "  [übersprungen]" for l in lines]
+            self.heavy = buildinfo.heavy_in(active) if name == "aur" else getattr(self, "heavy", [])
+            if name == "aur":
+                hv = {h[0] for h in self.heavy}
+                lines = [l + "  ⏱ baut lange" if l in active and l.split()[0] in hv else l for l in lines]
             label = self.repolabel if name == "repo" else self.aurlabel
             title = "System (pacman)" if name == "repo" else "AUR"
             if code is None:
@@ -1242,7 +1283,8 @@ class UpdatesPage(QWidget):
                 label.setText(f"{title}: Prüfung fehlgeschlagen")
             elif active:
                 label.setText(f"{title}: {len(active)} verfügbar" + (f" ({n_skip} übersprungen)" if n_skip else "") + "\n"
-                              + "\n".join(f"   {l}" for l in lines[:8]) + ("\n   …" if len(lines) > 8 else ""))
+                              + "\n".join(f"   {l}" for l in lines[:8]) + ("\n   …" if len(lines) > 8 else "")
+                              + (self.heavy_note() if name == "aur" else ""))
             elif lines:
                 label.setText(f"{title}: ✓ alles aktuell ({n_skip} übersprungen)\n" + "\n".join(f"   {l}" for l in lines[:4]))
             else:
@@ -1348,9 +1390,12 @@ class UpdatesPage(QWidget):
         os.execv(sys.executable, args)
 
     def install_aur(self):
+        choice = self.ask_heavy()
+        if choice is None: return
+        extra = " --ignore " + ",".join(h[0] for h in self.heavy) if choice == "skip" else ""
         for term, flag in (("konsole", "-e"), ("kitty", ""), ("alacritty", "-e")):
             if shutil.which(term):
-                cmd = [term] + ([flag] if flag else []) + ["bash", "-c", "paru -Sua; echo; read -p 'Fertig, Enter zum Schließen'"]
+                cmd = [term] + ([flag] if flag else []) + ["bash", "-c", "paru -Sua%s; echo; read -p 'Fertig, Enter zum Schließen'" % extra]
                 subprocess.Popen(cmd)
                 return
         QMessageBox.warning(self, "Fehler", "Kein Terminal gefunden.")

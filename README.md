@@ -43,6 +43,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 - **CPU-Optimierung (CachyOS):** erkennt, welche Repo-Stufe (v3, v4, znver4) deine CPU kann, vergleicht mit den eingetragenen Repos und schlägt eine Umstellung vor – oder warnt, wenn die Stufe zu hoch ist.
 - **Einrichtungs-Hinweise:** Nach einer Installation bietet das Tool an, was das Paket noch braucht – etwa den Kartenleser-Dienst bei der AusweisApp, die Initialisierung von PostgreSQL/MariaDB oder das Starten von Docker, Valkey, Bluetooth oder CUPS. Nur wenn es noch nicht eingerichtet ist, mit sichtbarem Befehl.
 - **Über SoftCenter:** Autorenkarte unten in der Seitenleiste (Klick öffnet Version, GitHub und Webseite).
+- **Warnung vor langen Bauvorgängen:** Würde ein AUR-Update große Pakete aus dem Quelltext bauen (PHP, Chromium, Kernel, Compiler …), markiert die Updateliste sie mit ⏱ und vor dem Start fragt das Tool nach – mit Hinweis auf fertig gebaute Alternativen (Repo-Paket, Chaotic-AUR, `-bin`) und der Möglichkeit, die Pakete auszusetzen.
 - **Wartung:** verwaiste Pakete, Paket-Cache, `.pacnew`-Dateien, fehlgeschlagene Dienste, Flatpak.
 - **Systemerkennung** (Arch, CachyOS, EndeavourOS, Garuda, Manjaro, BlackArch, Artix) mit Hinweisen zu Zusatzquellen.
 
