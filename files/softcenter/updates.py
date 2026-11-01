@@ -17,7 +17,7 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
-from . import buildinfo
+from . import buildinfo, reboot
 from .security import SecurityDialog, pkg_info as sec_info, role as sec_role
 
 DAYS = [("Montag","Mon"),("Dienstag","Tue"),("Mittwoch","Wed"),("Donnerstag","Thu"),
@@ -686,6 +686,9 @@ class UpdatesPage(QWidget):
         b = QPushButton("Schließen"); b.setObjectName("flat"); b.setToolTip("Fenster schließen, das Tool läuft im Systray weiter")
         b.clicked.connect(lambda: self.host.hide()); fl.addWidget(b)
         self.feedback = make_label("", "muted"); self.feedback.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred); fl.addWidget(self.feedback, 1)
+        self.rebootbtn = QPushButton("↻  System neu starten"); self.rebootbtn.setObjectName("danger"); self.rebootbtn.hide()
+        self.rebootbtn.clicked.connect(self.ask_reboot); self.rebootbtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        fl.addWidget(self.rebootbtn)
         b = QPushButton("Log anzeigen"); b.clicked.connect(self.show_log); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
         b = QPushButton("Jetzt ausführen"); b.clicked.connect(self.run_now); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
         self.applybtn = QPushButton("Anwenden"); self.applybtn.setObjectName("primary")
@@ -723,6 +726,8 @@ class UpdatesPage(QWidget):
         self.timer = QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(2000)
         self.checker = QTimer(self); self.checker.timeout.connect(lambda: self.check_updates(True)); self.checker.start(int(cfg.value("interval", 3)) * 3600 * 1000)
         QTimer.singleShot(8000, lambda: self.check_updates(True))
+        self.rtimer = QTimer(self); self.rtimer.timeout.connect(self.refresh_reboot); self.rtimer.start(60_000)
+        QTimer.singleShot(4000, self.refresh_reboot)
         self.vchecker = QTimer(self); self.vchecker.timeout.connect(self.check_self_update); self.vchecker.start(12 * 3600 * 1000)
         QTimer.singleShot(20000, self.check_self_update)
         self.apply_cfg()
@@ -1182,6 +1187,29 @@ class UpdatesPage(QWidget):
         if r.returncode: QMessageBox.warning(self, "Fehler", r.stderr or "Abgebrochen")
         self.load()
         if not r.returncode: self.flash("✓ Einstellungen gespeichert")
+
+    def refresh_reboot(self):
+        """Knopf „System neu starten“ zeigen, sobald ein Neustart sinnvoll ist (Kernel ersetzt, systemd/glibc/Treiber aktualisiert)."""
+        self.reboot_reasons = reboot.reboot_reasons()
+        self.rebootbtn.setVisible(bool(self.reboot_reasons))
+        self.rebootbtn.setToolTip("\n".join(self.reboot_reasons))
+        key = "|".join(self.reboot_reasons)
+        if self.reboot_reasons and key != getattr(self, "notified_reboot", "") and not self.was_active:
+            self.notify("Neustart empfohlen", self.reboot_reasons[0] + ". Klick zum Öffnen.", QSystemTrayIcon.MessageIcon.Warning)
+        self.notified_reboot = key
+
+    def ask_reboot(self):
+        box = QMessageBox(self); box.setIcon(QMessageBox.Icon.Question); box.setWindowTitle("System neu starten")
+        box.setText("Ein Neustart ist sinnvoll:\n\n%s\n\nSpeichere vorher deine Arbeit. Alle Programme werden beendet."
+                    % "\n".join("• " + x for x in self.reboot_reasons))
+        go = box.addButton("Jetzt neu starten", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Später", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not go: return
+        r = sh("systemctl", "reboot")           # eine lokale, aktive Sitzung darf das ohne Passwort
+        if r.returncode:
+            r = sh("pkexec", "/usr/bin/systemctl", "reboot")
+        if r.returncode: QMessageBox.warning(self, "Fehler", r.stderr or "Neustart nicht möglich")
 
     def heavy_note(self):
         """Zeile unter der AUR-Liste: Welche Pakete bauen lange, und wie lange ungefähr?"""
