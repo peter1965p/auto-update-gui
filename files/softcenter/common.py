@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "4.0.0"
+VERSION = "4.0.1"
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
 THEMES = [("Wie das System", "system"), ("Hell", "light"), ("Dunkel", "dark")]
@@ -168,7 +168,7 @@ def make_qss(t):
     /* ---- SoftCenter: Seitenleiste, Kopf, Paketkarten ---- */
     QWidget#content {{ background: {t['bg']}; }}
     QFrame#sidebar {{ background: {t['sidebar']}; border-right: 1px solid {t['border']}; }}
-    QLabel#logo {{ font-size: 20px; font-weight: 700; padding: 18px 16px 6px 16px; background: transparent; }}
+    QLabel#logo {{ font-size: 18px; font-weight: 700; padding: 0; background: transparent; }}
     QLabel#logoSub {{ color: {t['muted']}; font-size: 11px; padding: 0 16px 8px 16px; background: transparent; }}
     QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0 8px; }}
     QListWidget#nav::item {{ padding: 8px 12px; border-radius: 8px; color: {t['muted']}; margin: 1px 0; }}
@@ -207,6 +207,7 @@ def make_qss(t):
     QLabel#pkgBadge[source="flatpak"] {{ color: {t['accent']}; }}
     QLabel#status {{ color: {t['muted']}; background: transparent; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+    QListWidget#nav QScrollBar:vertical {{ width: 7px; margin: 1px; }}
     QScrollBar::handle:vertical {{ background: {t['border']}; border-radius: 4px; min-height: 30px; }}
     QScrollBar::handle:vertical:hover {{ background: {t['muted']}; }}
     QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}
