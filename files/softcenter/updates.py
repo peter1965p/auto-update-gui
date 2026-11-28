@@ -685,19 +685,19 @@ class UpdatesPage(QWidget):
         foot = QFrame(); foot.setObjectName("content"); outer.addWidget(foot)
         fl = QHBoxLayout(foot); fl.setContentsMargins(22, 8, 22, 16); fl.setSpacing(8)
         b = QPushButton("Schließen"); b.setObjectName("flat"); b.setToolTip("Fenster schließen, das Tool läuft im Systray weiter")
-        b.clicked.connect(lambda: self.host.hide()); fl.addWidget(b)
+        b.clicked.connect(lambda: self.host.hide()); fl.addWidget(b); self.foot, self.closebtn = foot, b
         self.feedback = make_label("", "muted"); self.feedback.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred); fl.addWidget(self.feedback, 1)
         self.spendebtn = QPushButton("☕  I need a Dollar or Coffee"); self.spendebtn.setObjectName("spende")
         self.spendebtn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.spendebtn.setToolTip("Gefällt dir das Tool? Spendier einen Kaffee. Öffnet den Browser.")
         self.spendebtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.spendebtn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SPENDEN_URL)))
-        self.spendebtn.setVisible(SPENDEN_URL.startswith("https://")); fl.addWidget(self.spendebtn); fl.addSpacing(18)
+        fl.addWidget(self.spendebtn)
         self.rebootbtn = QPushButton("↻  System neu starten"); self.rebootbtn.setObjectName("danger"); self.rebootbtn.hide()
         self.rebootbtn.clicked.connect(self.ask_reboot); self.rebootbtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         fl.addWidget(self.rebootbtn)
-        b = QPushButton("Log anzeigen"); b.clicked.connect(self.show_log); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
-        b = QPushButton("Jetzt ausführen"); b.clicked.connect(self.run_now); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
+        b = self.logbtn = QPushButton("Log anzeigen"); b.clicked.connect(self.show_log); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
+        b = self.runbtn = QPushButton("Jetzt ausführen"); b.clicked.connect(self.run_now); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
         self.applybtn = QPushButton("Anwenden"); self.applybtn.setObjectName("primary")
         self.applybtn.clicked.connect(self.apply); self.applybtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(self.applybtn)
 
@@ -825,7 +825,29 @@ class UpdatesPage(QWidget):
             for i, cd in enumerate((self.card_set, self.card_flow, self.card_status, self.card_upd)): g.addWidget(cd, i, 0)
             g.setColumnStretch(0, 1); g.setRowStretch(1, 1)
 
+    def fit_footer(self):
+        """Fußleiste an die Breite anpassen: erst wird der Kaffee-Knopf kurz, dann verschwindet er, dann werden alle
+        Beschriftungen kurz. Der Neustart-Knopf hat Vorrang und wird nie abgeschnitten."""
+        if not hasattr(self, "applybtn"):
+            return
+        spende = SPENDEN_URL.startswith("https://")
+        voll = ("☕  I need a Dollar or Coffee", "↻  System neu starten", "Log anzeigen", "Jetzt ausführen")
+        kurz = ("☕", "↻  Neustart", "Log", "Ausführen")
+        stufen = ((voll[0], voll[1:]), (kurz[0], voll[1:]), (None, voll[1:]), (kurz[0], kurz[1:]), (None, kurz[1:]))
+        rand = self.foot.layout().contentsMargins()
+        platz = self.width() - rand.left() - rand.right()
+        for kaffee, (neustart, log, lauf) in stufen:
+            self.rebootbtn.setText(neustart); self.logbtn.setText(log); self.runbtn.setText(lauf)
+            self.spendebtn.setText(kaffee or kurz[0]); self.spendebtn.setVisible(spende and kaffee is not None)
+            knoepfe = [k for k in (self.closebtn, self.spendebtn, self.rebootbtn, self.logbtn, self.runbtn, self.applybtn)
+                       if not k.isHidden()]
+            for k in knoepfe:
+                k.ensurePolished()
+            if sum(k.sizeHint().width() for k in knoepfe) + self.foot.layout().spacing() * (len(knoepfe) + 1) <= platz:
+                break
+
     def resizeEvent(self, e):
+        self.fit_footer()
         super().resizeEvent(e); self.reflow()
 
     def toggle_live(self):
@@ -1201,6 +1223,7 @@ class UpdatesPage(QWidget):
         """Knopf „System neu starten“ zeigen, sobald ein Neustart sinnvoll ist (Kernel ersetzt, systemd/glibc/Treiber aktualisiert)."""
         self.reboot_reasons = reboot.reboot_reasons()
         self.rebootbtn.setVisible(bool(self.reboot_reasons))
+        self.fit_footer()
         self.rebootbtn.setToolTip("\n".join(self.reboot_reasons))
         key = "|".join(self.reboot_reasons)
         if self.reboot_reasons and key != getattr(self, "notified_reboot", "") and not self.was_active:
