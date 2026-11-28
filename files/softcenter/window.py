@@ -11,14 +11,17 @@ from . import backend, common, hints, system_info
 from .about import AuthorCard
 from .catalog import CURATED, GROUPS
 from .common import app_icon, apply_theme, cfg, make_label, set_state, theme
+from .assistant import AssistantPage
+from .docker_page import DockerPage
 from .maintenance import MaintenancePage
 from .pages import AdvisorPage, OverviewPage
 from .software import SoftwarePage
 from .terminal_dialog import TerminalDialog
 from .updates import UpdatesPage
+from .windows import WindowsPage
 
 APP_NAME = "Visual Death SysUpdate"
-PAGE_UPDATES, PAGE_SOFTWARE, PAGE_MAINT, PAGE_OVERVIEW, PAGE_ADVISOR = range(5)
+PAGE_UPDATES, PAGE_SOFTWARE, PAGE_MAINT, PAGE_OVERVIEW, PAGE_ADVISOR, PAGE_ASSIST, PAGE_WINDOWS, PAGE_DOCKER = range(8)
 
 
 class PageHeader(QWidget):
@@ -106,6 +109,10 @@ class MainWindow(QWidget):
         self._add_item("Wartung", ("maintenance", ""))
         self._add_item("Systemübersicht", ("overview", ""))
         self._add_item("Desktop-Berater", ("advisor", ""))
+        self._add_section("Einrichten")
+        self._add_item("Assistent", ("assistant", ""))
+        self._add_item("Von Windows kommend", ("windows", ""))
+        self._add_item("Docker", ("docker", ""))
         self._add_section("Entdecken")
         for g in GROUPS:
             self._add_item(g, ("group", g))
@@ -141,7 +148,11 @@ class MainWindow(QWidget):
         self.advisor = AdvisorPage()
         self.advisor.install_requested.connect(lambda cmd, q: self.run_in_terminal(cmd, q, install=True))
         self.stack = QStackedWidget()
-        for page in (self.updates, self.software, self.maint, self.overview, self.advisor):
+        self.assist = AssistantPage(self)
+        self.windows = WindowsPage(self)
+        self.docker = DockerPage(self)
+        for page in (self.updates, self.software, self.maint, self.overview, self.advisor, self.assist, self.windows,
+                     self.docker):
             self.stack.addWidget(page)
         self.updates.header_changed.connect(self.on_updates_header)
         self.updates.badge_changed.connect(self.on_badge)
@@ -222,6 +233,16 @@ class MainWindow(QWidget):
             self.header.set("✚", "Wartung", "Aufräumen und Nacharbeiten nach Updates")
             self.maint.refresh()
             self.stack.setCurrentIndex(PAGE_MAINT)
+        elif kind == "assistant":
+            self.header.set("✦", "Einrichtungs-Assistent", "Ankreuzen, Fragen beantworten, Rechner prüfen – dann installieren")
+            self.stack.setCurrentIndex(PAGE_ASSIST)
+        elif kind == "windows":
+            self.header.set("⊞", "Von Windows kommend", "Was du kennst – und was du hier dafür nimmst")
+            self.stack.setCurrentIndex(PAGE_WINDOWS)
+        elif kind == "docker":
+            self.header.set("🐳", "Docker", "Container, Images, Volumes, Netzwerke und Compose")
+            self.docker.laden()
+            self.stack.setCurrentIndex(PAGE_DOCKER)
         elif kind in ("overview", "advisor"):
             self.show_system_page(kind)
         else:

@@ -58,6 +58,15 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 - Helles/dunkles Theme, Akzentfarbe, responsives Layout (bis zu drei Spalten).
 - **Selbst-Update** über GitHub-Releases (Hinweis und ein Klick, mit Passwortabfrage).
 
+### Einrichten
+
+<p align="center"><img src="docs/screenshot-assistent.png" width="900" alt="Einrichtungs-Assistent"></p>
+
+- **Assistent:** Gaming, Entwicklung, Heimserver, Büro und Kreativ frei kombinierbar, mit Rückfragen. Der Rechner wird geprüft (Virtualisierung, Arbeitsspeicher, Platz, Grafik) und alles **gemeinsam** gerechnet: Ampel mit Begründung, dann der sichtbare Befehl im Terminal.
+- **Von Windows kommend:** „Was hatte ich dort, und was nehme ich hier?“ mit Suche und Installieren-Knopf.
+- **Docker:** Einrichtung (installieren, starten, Rechte), Container, Images, Volumes, Netzwerke, Protokolle, Auslastung, Compose und Aufräumen.
+- Beim **Heimserver** richtet der Assistent die virtuelle Maschine ein; Proxmox und die S3-Cloud darin folgen automatisiert in Version 5.0.
+
 ## Installation
 
 ```bash
@@ -79,6 +88,7 @@ richtet `install.sh` ein.
 |---|---|
 | `files/auto-update-gui` | Startskript (findet das Paket) |
 | `files/softcenter/` | Python-Paket: `window` (Seitenleiste, Terminal), `updates`, `software`, `maintenance`, `pages` (System), `backend`, `catalog`, `desktops`, `pacbar`, `common` (Theme, Einstellungen) |
+| `files/softcenter/{assistant,blocks,windows,docker_page,dockercli}.py` | Assistent, Windows-Übersetzer, Docker-Verwaltung |
 | `files/auto-update-run` | vom systemd-Service ausgeführt: Snapshot, `pacman -Syu`, AUR |
 | `files/auto-update-apply` | schreibt Konfiguration und Timer (via `pkexec`) |
 | `files/auto-update-self` | holt einen Release-Tag von GitHub und installiert ihn (via `pkexec`) |
@@ -101,3 +111,5 @@ Das Selbst-Update vergleicht den neuesten Release-Tag mit `VERSION`.
 ## Herkunft
 
 Die Software-Seiten stammen aus dem früheren Projekt *SoftCenter* (PySide6) und wurden hier auf PyQt6 übernommen.
+
+Prüfungen: `python3 -m unittest discover -s tests`

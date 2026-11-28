@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "4.0.2"
+VERSION = "4.1.0"
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
 THEMES = [("Wie das System", "system"), ("Hell", "light"), ("Dunkel", "dark")]
@@ -142,6 +142,15 @@ def make_qss(t):
     QPushButton {{ padding: 8px 16px; border-radius: 9px; border: 1px solid {t['border']}; background: {t['card']}; }}
     QPushButton:hover {{ background: {t['hover']}; }}
     QPushButton:disabled {{ color: {t['muted']}; background: {t['bg']}; }}
+    QCheckBox, QRadioButton {{ spacing: 8px; padding: 2px 0; background: transparent; }}
+    QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; border: 2px solid {t['muted']}; background: transparent; }}
+    QCheckBox::indicator {{ border-radius: 4px; }}
+    QRadioButton::indicator {{ border-radius: 10px; }}
+    QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {t['accent']}; border-color: {t['accent']}; }}
+    QTableWidget {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 10px; gridline-color: {t['border']}; }}
+    QTabBar::tab {{ background: transparent; color: {t['muted']}; border: none; border-bottom: 2px solid transparent; padding: 8px 18px; }}
+    QTabBar::tab:selected {{ color: {t['text']}; border-bottom-color: {t['accent']}; }}
+    QHeaderView::section {{ background: {t['sidebar']}; color: {t['muted']}; border: none; padding: 6px 10px; }}
     QPushButton#primary {{ background: {t['accent']}; color: white; border: none; font-weight: 600; }}
     QPushButton#primary:hover {{ background: {t['accent']}; }}
     QPushButton#primary:disabled {{ background: {t['border']}; color: {t['muted']}; }}
