@@ -10,7 +10,8 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "4.2.0"
+VERSION = "4.3.0"
+SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
 THEMES = [("Wie das System", "system"), ("Hell", "light"), ("Dunkel", "dark")]
@@ -151,6 +152,10 @@ def make_qss(t):
     QTabBar::tab {{ background: transparent; color: {t['muted']}; border: none; border-bottom: 2px solid transparent; padding: 8px 18px; }}
     QTabBar::tab:selected {{ color: {t['text']}; border-bottom-color: {t['accent']}; }}
     QHeaderView::section {{ background: {t['sidebar']}; color: {t['muted']}; border: none; padding: 6px 10px; }}
+    QPushButton#spende {{ color: #39ff14; font-weight: 700; padding: 7px 20px; border-radius: 16px; border: 2px solid #39ff14;
+                          background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #14301a, stop:1 #1c2418); }}
+    QPushButton#spende:hover {{ color: #1a1c22; border-color: #f5a623;
+                                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #f5a623, stop:1 #ffd27a); }}
     QPushButton#primary {{ background: {t['accent']}; color: white; border: none; font-weight: 600; }}
     QPushButton#primary:hover {{ background: {t['accent']}; }}
     QPushButton#primary:disabled {{ background: {t['border']}; color: {t['muted']}; }}

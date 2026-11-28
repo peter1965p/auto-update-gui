@@ -3,9 +3,9 @@ import html, json, math, os, re, shutil, subprocess, sys, time
 from collections import Counter
 from datetime import datetime as DT
 from types import SimpleNamespace
-from PyQt6.QtCore import (pyqtSlot, QEasingCurve, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QTime,
+from PyQt6.QtCore import (QUrl, pyqtSlot, QEasingCurve, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QTime,
     QTimer, QVariantAnimation, pyqtSignal)
-from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QFontMetrics, QPainter, QPainterPath, QPalette, QPen, QPixmap
+from PyQt6.QtGui import QDesktopServices, QAction, QColor, QFont, QIcon, QFontMetrics, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
@@ -687,6 +687,12 @@ class UpdatesPage(QWidget):
         b = QPushButton("Schließen"); b.setObjectName("flat"); b.setToolTip("Fenster schließen, das Tool läuft im Systray weiter")
         b.clicked.connect(lambda: self.host.hide()); fl.addWidget(b)
         self.feedback = make_label("", "muted"); self.feedback.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred); fl.addWidget(self.feedback, 1)
+        self.spendebtn = QPushButton("☕  I need a Dollar or Coffee"); self.spendebtn.setObjectName("spende")
+        self.spendebtn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.spendebtn.setToolTip("Gefällt dir das Tool? Spendier einen Kaffee. Öffnet den Browser.")
+        self.spendebtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.spendebtn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SPENDEN_URL)))
+        self.spendebtn.setVisible(SPENDEN_URL.startswith("https://")); fl.addWidget(self.spendebtn); fl.addSpacing(18)
         self.rebootbtn = QPushButton("↻  System neu starten"); self.rebootbtn.setObjectName("danger"); self.rebootbtn.hide()
         self.rebootbtn.clicked.connect(self.ask_reboot); self.rebootbtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         fl.addWidget(self.rebootbtn)

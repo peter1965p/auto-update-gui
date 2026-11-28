@@ -113,4 +113,8 @@ Das Selbst-Update vergleicht den neuesten Release-Tag mit `VERSION`.
 
 Die Software-Seiten stammen aus dem früheren Projekt *SoftCenter* (PySide6) und wurden hier auf PyQt6 übernommen.
 
+## Unterstützen
+
+Gefällt dir das Tool? [☕ I need a Dollar or Coffee](https://github.com/sponsors/peter1965p)
+
 Prüfungen: `python3 -m unittest discover -s tests`
