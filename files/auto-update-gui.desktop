@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=SoftCenter
+Name=Visual Death SysUpdate
 GenericName=Software, System und Updates
 Comment=Software installieren und entfernen, System verwalten, automatische Updates
 Exec=/usr/local/bin/auto-update-gui
-Icon=system-software-update
+Icon=visual-death-sysupdate
 Categories=System;Settings;PackageManager;
 Keywords=update;upgrade;pacman;aur;snapper;aktualisieren;software;installieren;paket;deinstallieren;wartung;
 StartupWMClass=auto-update-gui

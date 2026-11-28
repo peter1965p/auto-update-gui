@@ -10,14 +10,14 @@ from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWid
 from . import backend, common, hints, system_info
 from .about import AuthorCard
 from .catalog import CURATED, GROUPS
-from .common import apply_theme, cfg, make_label, set_state, theme
+from .common import app_icon, apply_theme, cfg, make_label, set_state, theme
 from .maintenance import MaintenancePage
 from .pages import AdvisorPage, OverviewPage
 from .software import SoftwarePage
 from .terminal_dialog import TerminalDialog
 from .updates import UpdatesPage
 
-APP_NAME = "SoftCenter"
+APP_NAME = "Visual Death SysUpdate"
 PAGE_UPDATES, PAGE_SOFTWARE, PAGE_MAINT, PAGE_OVERVIEW, PAGE_ADVISOR = range(5)
 
 
@@ -67,7 +67,7 @@ class MainWindow(QWidget):
         self.app = app
         self.setObjectName("root")
         self.setWindowTitle(APP_NAME)
-        self.setWindowIcon(QIcon.fromTheme("system-software-update"))
+        self.setWindowIcon(app_icon())
         self.resize(1320, 820)
         self.setMinimumSize(860, 560)
         self._sysinfo = None
@@ -82,7 +82,7 @@ class MainWindow(QWidget):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(240)
-        logo = QLabel("◆ " + APP_NAME)
+        logo = QLabel("◆ Visual Death\n     SysUpdate")  # zweizeilig, passt in die Seitenleiste
         logo.setObjectName("logo")
         sub = QLabel("Software · System · Updates")
         sub.setObjectName("logoSub")
@@ -271,7 +271,7 @@ class MainWindow(QWidget):
                 return
         if QMessageBox.question(self, "Ausführen", question or "Ausführen?\n\n%s" % cmd) != QMessageBox.StandardButton.Yes:
             return
-        dlg = TerminalDialog(cmd, "SoftCenter – Terminal", self)
+        dlg = TerminalDialog(cmd, "Visual Death SysUpdate – Terminal", self)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         if QApplication.activeModalWidget() is not None:
             # Läuft gerade ein modaler Dialog (z. B. "Sicherheit"), würde er Tastatur und Maus des Terminals sperren

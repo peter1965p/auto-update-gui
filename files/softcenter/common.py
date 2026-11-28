@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "3.8.0"
+VERSION = "4.0.0"
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
 THEMES = [("Wie das System", "system"), ("Hell", "light"), ("Dunkel", "dark")]
@@ -23,6 +23,13 @@ cfg = QSettings("auto-update-gui", "auto-update-gui")   # ~/.config/auto-update-
 def flag(key, default=True):
     return str(cfg.value(key, default)).lower() in ("true", "1")
 
+def app_icon():
+    """Eigenes Wappen: installiert über das Icon-Thema, aus dem Quellcode direkt neben dem Paket."""
+    lokal = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "visual-death-sysupdate.png")
+    fallback = QIcon(lokal) if os.path.exists(lokal) else QIcon.fromTheme("system-software-update")
+    return QIcon.fromTheme("visual-death-sysupdate", fallback)
+
+
 def autostart_enabled():
     try:
         return "Hidden=true" not in open(AUTOSTART).read()
@@ -31,7 +38,7 @@ def autostart_enabled():
 
 def set_autostart(on):
     os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
-    body = ("[Desktop Entry]\nType=Application\nName=SoftCenter\nIcon=system-software-update\n"
+    body = ("[Desktop Entry]\nType=Application\nName=Visual Death SysUpdate\nIcon=visual-death-sysupdate\n"
             + ("Exec=/usr/local/bin/auto-update-gui --tray\n" if on else "Hidden=true\n"))
     open(AUTOSTART, "w").write(body)
 

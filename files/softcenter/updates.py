@@ -504,7 +504,7 @@ class SettingsDialog(QDialog):
         r.toggle.setChecked(autostart_enabled()); r.toggle.toggled.connect(set_autostart); c.lay.addWidget(r)
 
         c = Card("Info"); lay.addWidget(c)
-        c.lay.addWidget(make_label(f"Automatische Updates · Version {VERSION}"))
+        c.lay.addWidget(make_label(f"Visual Death SysUpdate · Version {VERSION}"))
         link = make_label(f'<a href="https://github.com/{REPO}" style="color:{theme["accent"]}">github.com/{REPO}</a>')
         link.setOpenExternalLinks(True); c.lay.addWidget(link)
         row = QHBoxLayout(); c.lay.addLayout(row)
@@ -538,7 +538,7 @@ class SettingsDialog(QDialog):
 # ---------------------------------------------------------------- Hauptfenster
 
 class UpdatesPage(QWidget):
-    """Die frühere Hauptansicht der Update-App, jetzt eine Seite im SoftCenter-Fenster."""
+    """Die frühere Hauptansicht der Update-App, jetzt eine Seite im Programmfenster."""
     header_changed = pyqtSignal(str, str, str)   # Untertitel, Pill-Text, Pill-Zustand
     badge_changed = pyqtSignal(int)              # Anzahl verfügbarer Updates (für die Seitenleiste)
 
@@ -695,7 +695,7 @@ class UpdatesPage(QWidget):
         self.applybtn.clicked.connect(self.apply); self.applybtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(self.applybtn)
 
         # Systray
-        self.tray = QSystemTrayIcon(QIcon.fromTheme("system-software-update"), self)
+        self.tray = QSystemTrayIcon(app_icon(), self)
         menu = QMenu()
         def add(text, fn):
             a = QAction(text, menu); a.triggered.connect(fn); menu.addAction(a); return a
@@ -711,7 +711,7 @@ class UpdatesPage(QWidget):
         add("Verlassen", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self.show_window() if r == QSystemTrayIcon.ActivationReason.Trigger else None)
-        self.tray.setToolTip("SoftCenter")
+        self.tray.setToolTip("Visual Death SysUpdate")
         self.tray.show()
         self.tray.messageClicked.connect(self.show_window)
         self._menu = menu
@@ -750,7 +750,7 @@ class UpdatesPage(QWidget):
                 bus.connect(self.NOTIF_SERVICE, self.NOTIF[1], self.NOTIF[2], "ActionInvoked", "us", self._notif_action)
             msg = QDBusMessage.createMethodCall(*self.NOTIF, "Notify")
             # D-Bus verlangt genaue Typen: replaces_id = uint32, actions = string-Liste
-            msg.setArguments(["SoftCenter", QDBusArgument(0, QMetaType.Type.UInt.value), "system-software-update", title, text,
+            msg.setArguments(["Visual Death SysUpdate", QDBusArgument(0, QMetaType.Type.UInt.value), "visual-death-sysupdate", title, text,
                               QDBusArgument(["default", "Öffnen"], QMetaType.Type.QStringList.value), {}, 10000])
             reply = bus.call(msg, QDBus.CallMode.Block, 1500)
             if reply.type() != QDBusMessage.MessageType.ReplyMessage or not reply.arguments(): raise RuntimeError("keine Antwort")
@@ -1327,7 +1327,7 @@ class UpdatesPage(QWidget):
     def update_tray_badge(self):
         n = sum(self.counts.values())
         self.badge_changed.emit(n)
-        base = QIcon.fromTheme("system-software-update")
+        base = app_icon()
         if n:
             pm = base.pixmap(64, 64)
             p = QPainter(pm); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1341,7 +1341,7 @@ class UpdatesPage(QWidget):
                 self.notify("Updates verfügbar", f"{n} Updates warten ({', '.join(parts)}). Klick zum Öffnen.",
                                       QSystemTrayIcon.MessageIcon.Information)
         else:
-            self.tray.setIcon(base); self.tray.setToolTip("SoftCenter – alles aktuell")
+            self.tray.setIcon(base); self.tray.setToolTip("Visual Death SysUpdate – alles aktuell")
         self.notified = n
         fixable = [a for a in self.audit if a["fix"]]
         if fixable:
@@ -1391,7 +1391,7 @@ class UpdatesPage(QWidget):
             self.st_ver.setText(f"{VERSION} → {tag} verfügbar")
             if self.notified_ver != tag:
                 self.notified_ver = tag
-                self.notify("Neue Version von Automatische Updates", f"{tag} ist verfügbar. Klick zum Öffnen.",
+                self.notify("Neue Version von Visual Death SysUpdate", f"{tag} ist verfügbar. Klick zum Öffnen.",
                                       QSystemTrayIcon.MessageIcon.Information)
         else:
             self.upd_card.hide(); self.act_upd.setVisible(False); self.st_ver.setText(f"{VERSION} (aktuell)")

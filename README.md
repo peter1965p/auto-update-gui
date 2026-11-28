@@ -1,11 +1,15 @@
-# 🧰 SoftCenter
+<p align="center"><img src="files/visual-death-sysupdate.png" width="128" alt="Wappen"></p>
+
+# Visual Death SysUpdate
+
+> Früher **SoftCenter** bzw. Auto Update GUI. Bestehende Installationen aktualisieren sich wie gewohnt.
 
 **Software, System und Updates an einem Ort** für Arch Linux und Arch-Derivate (getestet auf CachyOS).
 Qt6-Oberfläche mit Seitenleiste: Software finden und installieren, Installiertes sehen und sauber entfernen,
 das System verwalten und automatische Updates planen – und bei allem sehen, was gerade passiert.
 
 <p align="center">
-  <img src="docs/screenshot-softcenter.png" width="900" alt="SoftCenter – Updates">
+  <img src="docs/screenshot-sysupdate.png" width="900" alt="Visual Death SysUpdate – Updates">
 </p>
 <p align="center">
   <img src="docs/screenshot-software.png" width="440" alt="Software – kuratierte Sammlung">
@@ -23,7 +27,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
   (MiB, Prozent, MiB/s, Restzeit) und einem Ablaufprotokoll mit Uhrzeiten (Rohausgabe oder ausgewertet).
 - **Sicherheit verstehen und beheben:** Zu jedem Paket mit bekannter Lücke zeigt das Tool, wozu es dient, ob du es selbst installiert hast, wer es braucht, ob ein Dienst läuft und ob er von außen erreichbar ist, dazu die Meldungen des Arch-Sicherheitsteams. **„Beheben“** spielt vorhandene Updates ein und schlägt sonst nur Maßnahmen vor, die das Risiko senken (unnötige Dienste stoppen, unnötige Pakete entfernen) – jede einzeln zum Ankreuzen, mit sichtbarem Befehl. Es baut keine Entwicklungsstände und installiert nichts Fremdes.
 - **Sicherheitsprüfung** mit `arch-audit` (CVE, Schweregrad, Fix verfügbar; Warnung nur, wenn es einen Fix gibt).
-- **Aussetzen bis zum Folge-Update:** Scheitert ein AUR-Paket (z. B. kaputter Download beim Betreuer), bietet der fehlgeschlagene Schritt zwei Wege: „dauerhaft überspringen“ oder „aussetzen, bis ein Folge-Update kommt“. Ausgesetzte Pakete merkt sich das Tool samt Version; der nächtliche Lauf und das SoftCenter im Hintergrund prüfen im AUR, ob es eine andere Version gibt, und nehmen das Paket dann selbst wieder auf (Meldung im Tray, „Wieder aufnehmen“ geht auch von Hand).
+- **Aussetzen bis zum Folge-Update:** Scheitert ein AUR-Paket (z. B. kaputter Download beim Betreuer), bietet der fehlgeschlagene Schritt zwei Wege: „dauerhaft überspringen“ oder „aussetzen, bis ein Folge-Update kommt“. Ausgesetzte Pakete merkt sich das Tool samt Version; der nächtliche Lauf und das Visual Death SysUpdate im Hintergrund prüfen im AUR, ob es eine andere Version gibt, und nehmen das Paket dann selbst wieder auf (Meldung im Tray, „Wieder aufnehmen“ geht auch von Hand).
 - **Ausnahmeliste:** Pakete, die der automatische Lauf überspringen soll (pacman und paru, `--ignore`). Am fehlgeschlagenen AUR-Schritt gibt es dazu einen Knopf „Paket künftig überspringen“.
 - **Mirrors:** Status und Knopf „Mirrors jetzt aktualisieren“ (`cachyos-rate-mirrors` oder `reflector`, je nach System).
 - **Systray** mit Update-Zähler, Benachrichtigungen und Autostart; ersetzt Cachy-Update.
@@ -42,7 +46,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 - **Suche mit Flathub:** Repo-Treffer erscheinen sofort, das AUR folgt; ein eigener Filter durchsucht Flathub. Findet sich nichts, öffnet „Im Web suchen“ GitHub, Flathub oder das AUR im Browser – nichts wird automatisch von fremden Quellen gebaut.
 - **CPU-Optimierung (CachyOS):** erkennt, welche Repo-Stufe (v3, v4, znver4) deine CPU kann, vergleicht mit den eingetragenen Repos und schlägt eine Umstellung vor – oder warnt, wenn die Stufe zu hoch ist.
 - **Einrichtungs-Hinweise:** Nach einer Installation bietet das Tool an, was das Paket noch braucht – etwa den Kartenleser-Dienst bei der AusweisApp, die Initialisierung von PostgreSQL/MariaDB oder das Starten von Docker, Valkey, Bluetooth oder CUPS. Nur wenn es noch nicht eingerichtet ist, mit sichtbarem Befehl.
-- **Über SoftCenter:** Autorenkarte unten in der Seitenleiste (Klick öffnet Version, GitHub und Webseite).
+- **Über Visual Death SysUpdate:** Autorenkarte unten in der Seitenleiste (Klick öffnet Version, GitHub und Webseite).
 - **Warnung vor langen Bauvorgängen:** Würde ein AUR-Update große Pakete aus dem Quelltext bauen (PHP, Chromium, Kernel, Compiler …), markiert die Updateliste sie mit ⏱ und vor dem Start fragt das Tool nach – mit Hinweis auf fertig gebaute Alternativen (Repo-Paket, Chaotic-AUR, `-bin`) und der Möglichkeit, die Pakete auszusetzen.
 - **Neustart-Hinweis:** Nach Updates erkennt das Tool, ob ein Neustart sinnvoll ist (Kernel ersetzt, systemd, glibc, Treiber oder Microcode aktualisiert), zeigt unten den Knopf „System neu starten“ und meldet es einmal im Tray.
 - **Wartung:** verwaiste Pakete, Paket-Cache, `.pacnew`-Dateien, fehlgeschlagene Dienste, Flatpak.
@@ -64,7 +68,7 @@ cd auto-update-gui && sudo ./install.sh
 Benötigt: `python-pyqt6`, `git`, `curl`, `pacman-contrib` (checkupdates); optional `snapper`, `paru`/`yay`,
 `arch-audit`, `cachyos-rate-mirrors` oder `reflector`, `pacman-contrib` (`paccache`).
 `install.sh` deaktiviert Tray-Applet und Timer von Cachy-Update (`arch-update`) für den aufrufenden Benutzer (nur wenn vorhanden).
-Entfernen: `sudo ./uninstall.sh`. Start: Menü → **SoftCenter**, oder `auto-update-gui`.
+Entfernen: `sudo ./uninstall.sh`. Start: Menü → **Visual Death SysUpdate**, oder `auto-update-gui`.
 
 Ohne die Root-Teile (Timer, Dienst) lässt sich die App auch nur als Software-Center nutzen; die Update-Automatik
 richtet `install.sh` ein.

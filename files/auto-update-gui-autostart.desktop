@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=SoftCenter
-Comment=SoftCenter im Systray (Update-Überwachung)
+Name=Visual Death SysUpdate
+Comment=Visual Death SysUpdate im Systray (Update-Überwachung)
 Exec=/usr/local/bin/auto-update-gui --tray
-Icon=system-software-update
+Icon=visual-death-sysupdate
 X-KDE-autostart-after=panel
 X-GNOME-Autostart-enabled=true

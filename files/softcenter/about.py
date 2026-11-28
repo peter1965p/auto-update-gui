@@ -1,4 +1,4 @@
-"""Autorenkarte in der Seitenleiste und der Dialog „Über SoftCenter“."""
+"""Autorenkarte in der Seitenleiste und der Dialog „Über Visual Death SysUpdate“."""
 import os
 
 from PyQt6.QtCore import QRectF, Qt, QUrl
@@ -35,13 +35,13 @@ def avatar(size):
 
 
 class AuthorCard(QPushButton):
-    """Kleine Karte unten in der Seitenleiste: Bild, Name, Rolle. Klick öffnet „Über SoftCenter“."""
+    """Kleine Karte unten in der Seitenleiste: Bild, Name, Rolle. Klick öffnet „Über Visual Death SysUpdate“."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("about")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Über SoftCenter")
+        self.setToolTip("Über Visual Death SysUpdate")
         self.setMinimumHeight(54)
         pic = QLabel()
         pic.setPixmap(avatar(36))
@@ -66,14 +66,14 @@ class AboutDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("root")
-        self.setWindowTitle("Über SoftCenter")
+        self.setWindowTitle("Über Visual Death SysUpdate")
         self.setMinimumWidth(420)
         pic = QLabel()
         pic.setPixmap(avatar(96))
         pic.setFixedSize(96, 96)
         head = QVBoxLayout()
         head.setSpacing(2)
-        head.addWidget(make_label("SoftCenter", "h1"))
+        head.addWidget(make_label("Visual Death SysUpdate", "h1"))
         head.addWidget(make_label("Version %s" % VERSION, "hint"))
         head.addSpacing(6)
         head.addWidget(make_label(AUTHOR, "infoTitle"))
