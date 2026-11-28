@@ -82,13 +82,13 @@ class MainWindow(QWidget):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(240)
-        # Kopf: Wappen links, daneben der Name zweizeilig und linksbündig
+        # Kopf: Logo links, daneben der Name zweizeilig und linksbündig
         logo = QWidget()
         logo.setStyleSheet("background: transparent;")
         kopf = QHBoxLayout(logo)
         kopf.setContentsMargins(14, 16, 10, 8)
         kopf.setSpacing(10)
-        wappen = QLabel()
+        wappen = QLabel()  # Logo
         wappen.setPixmap(app_icon().pixmap(48, 48))
         name = QLabel("Visual Death\nSysUpdate")
         name.setObjectName("logo")

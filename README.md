@@ -1,4 +1,4 @@
-<p align="center"><img src="files/visual-death-sysupdate.png" width="128" alt="Wappen"></p>
+<p align="center"><img src="files/visual-death-sysupdate.png" width="128" alt="Logo"></p>
 
 # Visual Death SysUpdate
 
