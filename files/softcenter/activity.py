@@ -17,7 +17,7 @@ def ist_arbeit(argv):
     if "--dbpath" in rest or "-b" in rest:             # checkupdates arbeitet auf einer eigenen Kopie
         return False
     if programm == "makepkg":
-        return not {"--printsrcinfo", "--packagelist", "--verifysource"} & set(rest)
+        return not {"--printsrcinfo", "--packagelist"} & set(rest)   # --verifysource lädt die Quellen
     schalter = [a for a in rest if a.startswith("-") and not a.startswith("--")]
     if programm in ("paru", "yay") and not rest:       # ohne Angaben heißt: alles aktualisieren
         return True

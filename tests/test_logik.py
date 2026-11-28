@@ -64,10 +64,10 @@ class Docker(unittest.TestCase):
 class Aktivitaet(unittest.TestCase):
     def test_arbeit_erkennen(self):
         for ja in ("pacman -Syu --noconfirm", "/usr/bin/pacman -S --needed git", "pacman -U x.pkg.tar.zst", "paru",
-                   "paru -Sua --noconfirm", "pacman -Syyu", "/usr/bin/bash /usr/bin/makepkg -s"):
+                   "paru -Sua --noconfirm", "pacman -Syyu", "/usr/bin/bash /usr/bin/makepkg -s", "bash /usr/bin/makepkg --verifysource -Af"):
             self.assertTrue(activity.ist_arbeit(ja.split()), ja)
         for nein in ("pacman -Qu", "pacman -Ss git", "pacman -Si git", "pacman -Slq", "pacman -Sy --dbpath /tmp/x",
-                     "pacman -Sp git", "makepkg --printsrcinfo", "vim pacman.conf", "python3 x.py", ""):
+                     "pacman -Sp git", "makepkg --printsrcinfo", "makepkg --packagelist", "vim pacman.conf", "python3 x.py", ""):
             self.assertFalse(activity.ist_arbeit(nein.split()), nein)
 
 
