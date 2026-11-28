@@ -17,7 +17,8 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
-from . import buildinfo, reboot
+from . import activity, buildinfo, reboot
+from .trayanim import TrayAnimation
 from .security import SecurityDialog, pkg_info as sec_info, role as sec_role
 
 DAYS = [("Montag","Mon"),("Dienstag","Tue"),("Mittwoch","Wed"),("Donnerstag","Thu"),
@@ -724,6 +725,8 @@ class UpdatesPage(QWidget):
         self.ignore.textChanged.connect(self.changed)
         self.load()
         self.timer = QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(2000)
+        self.dreher = TrayAnimation(self.tray, app_icon(), self.update_tray_badge, self)
+        self.wache = QTimer(self); self.wache.timeout.connect(self.watch_activity); self.wache.start(1000)
         self.checker = QTimer(self); self.checker.timeout.connect(lambda: self.check_updates(True)); self.checker.start(int(cfg.value("interval", 3)) * 3600 * 1000)
         QTimer.singleShot(8000, lambda: self.check_updates(True))
         self.rtimer = QTimer(self); self.rtimer.timeout.connect(self.refresh_reboot); self.rtimer.start(60_000)
@@ -1323,6 +1326,9 @@ class UpdatesPage(QWidget):
         if not self.procs:
             self.checkbtn.setEnabled(True); self.checkbtn.setText("Jetzt prüfen")
             self.update_tray_badge()
+
+    def watch_activity(self):
+        self.dreher.setzen(self.was_active or activity.laeuft())
 
     def update_tray_badge(self):
         n = sum(self.counts.values())

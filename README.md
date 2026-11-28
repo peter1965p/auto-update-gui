@@ -30,6 +30,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 - **Aussetzen bis zum Folge-Update:** Scheitert ein AUR-Paket (z. B. kaputter Download beim Betreuer), bietet der fehlgeschlagene Schritt zwei Wege: „dauerhaft überspringen“ oder „aussetzen, bis ein Folge-Update kommt“. Ausgesetzte Pakete merkt sich das Tool samt Version; der nächtliche Lauf und das Visual Death SysUpdate im Hintergrund prüfen im AUR, ob es eine andere Version gibt, und nehmen das Paket dann selbst wieder auf (Meldung im Tray, „Wieder aufnehmen“ geht auch von Hand).
 - **Ausnahmeliste:** Pakete, die der automatische Lauf überspringen soll (pacman und paru, `--ignore`). Am fehlgeschlagenen AUR-Schritt gibt es dazu einen Knopf „Paket künftig überspringen“.
 - **Mirrors:** Status und Knopf „Mirrors jetzt aktualisieren“ (`cachyos-rate-mirrors` oder `reflector`, je nach System).
+- **Animiertes Tray-Symbol:** Das Zahnrad dreht sich, während geladen, gebaut oder installiert wird.
 - **Systray** mit Update-Zähler, Benachrichtigungen und Autostart; ersetzt Cachy-Update.
 
 ### Software

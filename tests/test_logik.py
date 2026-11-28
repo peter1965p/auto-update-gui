@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 
-from softcenter import blocks, dockercli, windows  # noqa: E402
+from softcenter import activity, blocks, dockercli, windows  # noqa: E402
 
 HW = {"threads": 4, "ram": 16.0, "frei": 400.0, "virtuell": True, "gpus": ["intel"]}
 
@@ -59,6 +59,16 @@ class Docker(unittest.TestCase):
         self.assertEqual(daten[0][1], "web")
         self.assertIsNone(dockercli.NAME.fullmatch("-rf"))
         self.assertIsNone(dockercli.NAME.fullmatch("a; rm"))
+
+
+class Aktivitaet(unittest.TestCase):
+    def test_arbeit_erkennen(self):
+        for ja in ("pacman -Syu --noconfirm", "/usr/bin/pacman -S --needed git", "pacman -U x.pkg.tar.zst", "paru",
+                   "paru -Sua --noconfirm", "pacman -Syyu", "/usr/bin/bash /usr/bin/makepkg -s"):
+            self.assertTrue(activity.ist_arbeit(ja.split()), ja)
+        for nein in ("pacman -Qu", "pacman -Ss git", "pacman -Si git", "pacman -Slq", "pacman -Sy --dbpath /tmp/x",
+                     "pacman -Sp git", "makepkg --printsrcinfo", "vim pacman.conf", "python3 x.py", ""):
+            self.assertFalse(activity.ist_arbeit(nein.split()), nein)
 
 
 class Windows(unittest.TestCase):
