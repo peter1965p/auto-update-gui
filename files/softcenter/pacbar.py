@@ -6,6 +6,10 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
+from .tuxbar import male_tux
+
+TUX_PLATZ, TUX_HOEHE = 58, 56     # Raum für den großen Tux neben dem Spielfeld
+
 
 class PacBar(QWidget):
     """Fortschrittsanzeige im Arcade-Stil: Pac-Man frisst Punkte und Geister. Gleiche API wie QProgressBar."""
@@ -13,10 +17,11 @@ class PacBar(QWidget):
     SCORES = ["200", "400", "800", "1600"]
     FRACS = [0.30, 0.52, 0.74, 0.96]
 
-    def __init__(self):
+    def __init__(self, tux=False):
         super().__init__()
+        self.tux = tux
         self.sc = .78                       # Anzeige-Maßstab (kompakt); gezeichnet wird in 50 px Höhe
-        self.setFixedHeight(round(50 * self.sc))
+        self.setFixedHeight(TUX_HOEHE if tux else round(50 * self.sc))
         self.lo, self.hi, self.val, self.shown = 0, 100, 0, 0.0
         self.t0 = time.monotonic(); self.eaten = {}
         self.mode = "ready"
@@ -86,8 +91,12 @@ class PacBar(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        sc = self.sc; w, h = self.width() / sc, 50; p.scale(sc, sc); cy = h / 2; R = 13; x0, x1 = 24, w - 24
         now = time.monotonic() - self.t0
+        sc = self.sc; rand = TUX_PLATZ if self.tux else 0
+        if self.tux:     # watschelt, solange Pac-Man frisst
+            male_tux(p, self.width() - rand / 2 + 2, self.height() - 2, now, self.mode == "run", 1.7)
+        p.translate(0, (self.height() - round(50 * sc)) / 2)
+        w, h = (self.width() - rand) / sc, 50; p.scale(sc, sc); cy = h / 2; R = 13; x0, x1 = 24, w - 24
         # Spielfeld
         p.setPen(QPen(QColor(40, 60, 255, 190), 2)); p.setBrush(QColor("#0d0f17"))
         p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 12, 12)

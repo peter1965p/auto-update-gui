@@ -4,7 +4,7 @@ import shutil
 
 from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
-from . import blocks, system_info
+from . import blocks, serverdialog, system_info
 from .common import Card, make_label, sh
 from .pages import ColumnsPage
 
@@ -126,6 +126,7 @@ class AssistantPage(ColumnsPage):
         self.ampel.setText(kopf + "\n\n" + "\n".join(gruende))
         self.helfer = next((h for h in ("paru", "yay") if shutil.which(h)), None)
         fehlt = [p for p in plan.pakete if p not in self.bekannt] + ([] if self.helfer else plan.aur)
+        self.server = plan.server
         self.cmd = blocks.befehl(plan, self.bekannt, self.helfer)
         text = ["Das wird installiert:", ", ".join([p for p in plan.pakete if p in self.bekannt]
                                                    + (plan.aur if self.helfer else [])) or "nichts"]
@@ -139,4 +140,5 @@ class AssistantPage(ColumnsPage):
 
     def installieren(self):
         self.win.run_in_terminal(self.cmd, "Diese Auswahl jetzt installieren?\n\n" + self.cmd.replace(" && ", "\n"),
-                                 install=True)
+                                 install=True,
+                                 danach=(lambda a=list(self.server): serverdialog.oeffnen(self.win, a)) if self.server else None)

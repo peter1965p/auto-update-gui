@@ -625,7 +625,7 @@ class UpdatesPage(QWidget):
         self.rows = {}
         for i, (key, title, desc) in enumerate(STEPS, 1):
             self.rows[key] = StepRow(i, title, desc); c.lay.addWidget(self.rows[key])
-        self.bar = PacBar(); c.lay.addWidget(self.bar)   # Platz wird in reflow() gewählt
+        self.bar = PacBar(tux=True); c.lay.addWidget(self.bar)   # Platz wird in reflow() gewählt
         self.live = make_label("", "mono", True); self.live.hide(); c.lay.addWidget(self.live)
         lrow = QHBoxLayout(); c.lay.addLayout(lrow)
         self.logbtn = QPushButton("Ablaufprotokoll anzeigen ▾"); self.logbtn.setObjectName("flat")

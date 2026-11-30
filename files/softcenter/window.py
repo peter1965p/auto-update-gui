@@ -281,7 +281,7 @@ class MainWindow(QWidget):
             self.stack.setCurrentIndex(PAGE_ADVISOR)
 
     # --- Befehle im eingebetteten Terminal ---
-    def run_in_terminal(self, cmd, question=None, install=False):
+    def run_in_terminal(self, cmd, question=None, install=False, danach=None):
         """Führt einen Befehl im Pseudo-Terminal aus (Passwort- und Rückfragen funktionieren). Installationen
         warnen vorher, wenn noch Updates offen sind: auf Arch sollte man zuerst aktualisieren (keine Teil-Updates)."""
         pending = self.updates.counts.get("repo", 0)
@@ -308,9 +308,13 @@ class MainWindow(QWidget):
             # Läuft gerade ein modaler Dialog (z. B. "Sicherheit"), würde er Tastatur und Maus des Terminals sperren
             dlg.setWindowModality(Qt.WindowModality.ApplicationModal)
         dlg.finished_cmd.connect(lambda *_: self.after_command())
-        if install:
+        if danach:     # Es geht in einem eigenen Fenster weiter: Terminal bei Erfolg schließen
+            dlg.finished_cmd.connect(lambda code, d=dlg: (QTimer.singleShot(0, d.close),
+                                                         QTimer.singleShot(0, danach)) if code == 0 else None)
+        elif install:
             dlg.finished_cmd.connect(lambda code, c=cmd: self.show_hints(c) if code == 0 else None)
-        dlg.rerun.connect(lambda c, d=dlg: (d.close(), QTimer.singleShot(0, lambda: self.run_in_terminal(c, "Befehl erneut ausführen?\n\n%s" % c))))
+        dlg.rerun.connect(lambda c, d=dlg: (d.close(), QTimer.singleShot(0, lambda: self.run_in_terminal(
+            c, "Befehl erneut ausführen?\n\n%s" % c, danach=danach))))
         dlg.show()
 
     def show_hints(self, cmd):

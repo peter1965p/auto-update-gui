@@ -73,6 +73,9 @@ BAUSTEINE = {
         Frage("weg", "Zugriff von unterwegs?", (
             Wahl("nein", "Nein, nur zu Hause", vorgabe=True),
             Wahl("tailscale", "Ja, über Tailscale", ("tailscale",), dienste=("tailscaled.service",))), mehrfach=False),
+        Frage("netz", "Wer darf im Heimnetz darauf zugreifen?", (
+            Wahl("pc", "Nur dieser Rechner", vorgabe=True),
+            Wahl("alle", "Auch andere Geräte im Heimnetz")), mehrfach=False),
     )),
     "office": ("📄 Büro & Alltag", (
         Frage("was", "Was brauchst du?", (
@@ -93,7 +96,7 @@ BAUSTEINE = {
     )),
 }
 SERVER_GRUND = Wahl("grund", "Virtuelle Maschine für den Server",
-                    ("qemu-desktop", "libvirt", "virt-manager", "dnsmasq", "edk2-ovmf"), ram=3, disk=40,
+                    ("qemu-desktop", "libvirt", "virt-manager", "dnsmasq", "edk2-ovmf", "libisoburn"), ram=4, disk=48,
                     dienste=("libvirtd.service",), virtuell=True)
 
 
@@ -107,6 +110,7 @@ class Plan:
     disk: int = GRUND_DISK
     virtuell: bool = False
     hinweise: list = field(default_factory=list)
+    server: list = field(default_factory=list)   # Argumente für die Einrichtung des Heimservers
 
     @property
     def ram(self):
@@ -155,8 +159,20 @@ def planen(auswahl, db_im_server=False):
         a = auswahl["server"]
         if "ja" in a.get("immer", []):
             p.hinweise.append("Dauerbetrieb: Standby im Energiemenü ausschalten, Strombedarf beachten.")
-        p.hinweise.append("Der Assistent richtet die virtuelle Maschine ein. Proxmox und die S3-Cloud darin "
-                          "installierst du noch selbst – die Automatik dafür folgt in Version 5.0.")
+        p.server = ["--speicher", str(next((w.disk for f in BAUSTEINE["server"][1] if f.key == "speicher"
+                                            for w in f.wahlen if w.key in a.get("speicher", [])), 200))]
+        if "dateien" in a.get("aufgaben", []):
+            p.server.append("--s3")
+        if "alle" in a.get("netz", []):
+            p.server.append("--heimnetz")
+        if "ja" in a.get("immer", []):
+            p.server.append("--autostart")
+        p.hinweise.append("Proxmox wird automatisch in einer virtuellen Maschine installiert (Download 1,7 GB). "
+                          "Nach den Paketen fragt ein Fenster nur noch nach dem Passwort für die Oberfläche.")
+        offen = [w.text for f in BAUSTEINE["server"][1] if f.key == "aufgaben" for w in f.wahlen
+                 if w.key != "dateien" and w.key in a.get("aufgaben", [])]
+        if offen:
+            p.hinweise.append("Noch von Hand in Proxmox einzurichten: " + ", ".join(offen) + ".")
     if "gaming" in auswahl:
         p.hinweise.append("Steam braucht das Paketquellen-Verzeichnis „multilib“ (bei CachyOS meist schon aktiv).")
     return p

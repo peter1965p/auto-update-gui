@@ -1,11 +1,13 @@
 """Prüfungen ohne Eingriff ins System: python3 -m unittest discover -s tests"""
 import os
+import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 
-from softcenter import activity, blocks, dockercli, windows  # noqa: E402
+from softcenter import activity, blocks, dockercli, serversetup, windows  # noqa: E402
 
 HW = {"threads": 4, "ram": 16.0, "frei": 400.0, "virtuell": True, "gpus": ["intel"]}
 
@@ -76,6 +78,52 @@ class Windows(unittest.TestCase):
         self.assertEqual(windows.suchen("outlook")[0][1], "Thunderbird")
         self.assertTrue(windows.suchen("paint"))
         self.assertFalse(windows.suchen("gibtesnicht"))
+
+
+class Heimserver(unittest.TestCase):
+    def test_assistent_uebergibt_einrichtung(self):
+        p = blocks.planen({"server": blocks.vorgaben("server")})
+        self.assertEqual(p.server, ["--speicher", "200", "--s3"])
+        self.assertEqual(blocks.planen({"office": blocks.vorgaben("office")}).server, [])
+        serversetup_args = blocks.planen({"server": {"netz": ["alle"], "immer": ["ja"]}}).server
+        self.assertEqual(serversetup_args, ["--speicher", "200", "--heimnetz", "--autostart"])
+
+    def test_passwort(self):
+        self.assertIsNone(serversetup.passwort_fehler("geheim123", "geheim123"))
+        self.assertTrue(serversetup.passwort_fehler("kurz", "kurz"))
+        self.assertTrue(serversetup.passwort_fehler("geheim123", "geheim124"))
+
+    def test_antwortdatei(self):
+        import tomllib
+        d = tomllib.loads(serversetup.antwortdatei('$6$a"b', "Europe/Berlin", True))
+        self.assertEqual(d["global"]["root-password-hashed"], '$6$a"b')
+        self.assertEqual(d["disk-setup"]["disk-list"], ["vda"])
+        self.assertEqual(d["first-boot"]["source"], "from-iso")
+        self.assertNotIn("first-boot", tomllib.loads(serversetup.antwortdatei("x")))
+
+    def test_erststart_skript_ist_gueltige_shell(self):
+        k, g = serversetup.s3_schluessel()
+        self.assertRegex(k, r"^GK[0-9a-f]{24}$")
+        self.assertRegex(g, r"^[0-9a-f]{64}$")
+        skript = serversetup.erststart_skript(200, k, g, "0" * 64)
+        innen = skript.split("einrichten.sh\" <<'ENDE'\n")[1].split("ENDE\n")[0]
+        for text in (skript, innen):
+            self.assertEqual(subprocess.run(["bash", "-n"], input=text, text=True).returncode, 0)
+        self.assertIn("local-lvm:204", skript)
+        self.assertIn("pct exec 100 -- sync\nsync\n", skript)
+        self.assertIn("ExecStop=", serversetup.autostart_einheit())
+        self.assertNotIn("umask 077", skript)
+        self.assertIn("_amd64", skript)
+        self.assertIn('G="/usr/local/bin/garage ', innen)
+
+    def test_vm_nur_lokal_ausser_gewuenscht(self):
+        lokal = serversetup.vm_xml("0" * 8, "/p'<&.qcow2", "/i.iso")
+        ET.fromstring(lokal)
+        self.assertIn("hostfwd=tcp:127.0.0.1:8006-", lokal)
+        netz = serversetup.vm_xml("0" * 8, "/p", None, heimnetz=True, s3=False)
+        self.assertIn("hostfwd=tcp::8006-", netz)
+        self.assertNotIn("3900", netz)
+        self.assertNotIn("cdrom'>", netz)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 - **Assistent:** Gaming, Entwicklung, Heimserver, Büro und Kreativ frei kombinierbar, mit Rückfragen. Der Rechner wird geprüft (Virtualisierung, Arbeitsspeicher, Platz, Grafik) und alles **gemeinsam** gerechnet: Ampel mit Begründung, dann der sichtbare Befehl im Terminal.
 - **Von Windows kommend:** „Was hatte ich dort, und was nehme ich hier?“ mit Suche und Installieren-Knopf.
 - **Docker:** Einrichtung (installieren, starten, Rechte), Container, Images, Volumes, Netzwerke, Protokolle, Auslastung, Compose und Aufräumen.
-- Beim **Heimserver** richtet der Assistent die virtuelle Maschine ein; Proxmox und die S3-Cloud darin folgen automatisiert in Version 5.0.
+- **Heimserver vollautomatisch:** Proxmox VE wird geladen (Prüfsumme geprüft) und ohne Rückfragen in einer virtuellen Maschine installiert; darin entsteht auf Wunsch ein eigener S3-Speicher ([Garage](https://garagehq.deuxfleurs.fr/)). Du vergibst nur das Passwort in einem Fenster, das jeden Schritt mit Häkchen zeigt – ohne Konsole, mit watschelnden Tux-Pinguinen. Für die Einrichtung selbst sind keine root-Rechte nötig; die Oberfläche ist unter `https://127.0.0.1:8006` erreichbar (auf Wunsch auch im Heimnetz), die S3-Zugangsdaten stehen in `~/.config/visual-death-sysupdate/s3-zugang.txt`.
 
 ## Installation
 
@@ -90,6 +90,7 @@ richtet `install.sh` ein.
 | `files/auto-update-gui` | Startskript (findet das Paket) |
 | `files/softcenter/` | Python-Paket: `window` (Seitenleiste, Terminal), `updates`, `software`, `maintenance`, `pages` (System), `backend`, `catalog`, `desktops`, `pacbar`, `common` (Theme, Einstellungen) |
 | `files/softcenter/{assistant,blocks,windows,docker_page,dockercli}.py` | Assistent, Windows-Übersetzer, Docker-Verwaltung |
+| `files/softcenter/{serversetup,serverdialog,tuxbar}.py` | Heimserver: Proxmox-VM und S3-Speicher einrichten, Fenster und Fortschrittsbalken |
 | `files/auto-update-run` | vom systemd-Service ausgeführt: Snapshot, `pacman -Syu`, AUR |
 | `files/auto-update-apply` | schreibt Konfiguration und Timer (via `pkexec`) |
 | `files/auto-update-self` | holt einen Release-Tag von GitHub und installiert ihn (via `pkexec`) |
