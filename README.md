@@ -22,7 +22,7 @@ das System verwalten und automatische Updates planen – und bei allem sehen, wa
 ### Updates
 - **Zeitplan** per systemd-Timer: täglich, wöchentlich oder nach dem Start – auch nachts ohne Login,
   weckt den Rechner aus dem Standby und verhindert Standby während des Updates; verpasste Läufe werden nachgeholt.
-- **Ablauf:** optional Btrfs-Snapshot (Snapper) → `pacman -Syu` → optional AUR (paru).
+- **Ablauf:** optional Btrfs-Snapshot (Snapper) → `pacman -Syu` → auf Visual Death Lab OS die Lab-Programme (`itlab-aktualisieren`, eigene Phase „Lab“) → optional AUR (paru; fehlt es, wird es vorher eingerichtet).
 - **Ablaufanzeige** mit Start, Ende und Dauer pro Schritt, aktueller Tätigkeit, Download-Fortschritt in Echtzeit
   (MiB, Prozent, MiB/s, Restzeit) und einem Ablaufprotokoll mit Uhrzeiten (Rohausgabe oder ausgewertet).
 - **Sicherheit verstehen und beheben:** Zu jedem Paket mit bekannter Lücke zeigt das Tool, wozu es dient, ob du es selbst installiert hast, wer es braucht, ob ein Dienst läuft und ob er von außen erreichbar ist, dazu die Meldungen des Arch-Sicherheitsteams. **„Beheben“** spielt vorhandene Updates ein und schlägt sonst nur Maßnahmen vor, die das Risiko senken (unnötige Dienste stoppen, unnötige Pakete entfernen) – jede einzeln zum Ankreuzen, mit sichtbarem Befehl. Es baut keine Entwicklungsstände und installiert nichts Fremdes.
