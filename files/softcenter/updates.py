@@ -35,9 +35,14 @@ STEPS = [
      "Btrfs-Snapshot der Root-Partition mit Snapper – zum Zurückrollen, falls ein Update Probleme macht."),
     ("pacman", "System aktualisieren",
      "pacman -Syu: Paketdatenbank synchronisieren, offizielle Pakete laden und installieren."),
+    ("lab", "Lab-Programme aktualisieren",
+     "itlab-aktualisieren: HomeLab, Lab-Zentrale und Starter von Visual Death Lab OS aus GitHub holen (die ersetzten Dateien werden vorher gesichert)."),
     ("aur", "AUR-Pakete aktualisieren",
-     "paru -Sua: AUR-Pakete bauen und installieren (ohne PKGBUILD-Prüfung)."),
+     "paru -Sua: AUR-Pakete bauen und installieren (ohne PKGBUILD-Prüfung). Fehlt paru, wird es vorher eingerichtet."),
 ]
+LAB_TOOL = "/usr/local/bin/itlab-aktualisieren"
+if not os.path.exists(LAB_TOOL):        # nur auf Visual Death Lab OS gibt es diesen Schritt
+    STEPS = [x for x in STEPS if x[0] != "lab"]
 
 SUSP_FILE = "/var/lib/auto-update/suspended"     # Paket<TAB>Version<TAB>Datum, geschrieben von auto-update-apply
 
@@ -94,8 +99,9 @@ def load_conf():
 
 # ---------------------------------------------------------------- Lauf-Protokoll auswerten
 LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S*\s+\S+\s+[^\s\[:]+(?:\[\d+\])?:\s?(.*)$")
-PHASE_TITLES = {"snapshot": "Snapshot anlegen", "pacman": "System aktualisieren (pacman)", "aur": "AUR-Pakete aktualisieren (paru)"}
-PHASE_TAGS = {"start": "Start", "snapshot": "Snap", "pacman": "pacman", "aur": "AUR"}
+PHASE_TITLES = {"snapshot": "Snapshot anlegen", "pacman": "System aktualisieren (pacman)", "aur": "AUR-Pakete aktualisieren (paru)",
+                "lab": "Lab-Programme aktualisieren (HomeLab, Zentrale)"}
+PHASE_TAGS = {"start": "Start", "snapshot": "Snap", "pacman": "pacman", "aur": "AUR", "lab": "Lab"}
 RX_PKG_DE = re.compile(r"^(\S+) wird (aktualisiert|installiert|neu installiert|entfernt|herabgestuft)\b")
 RX_PKG_EN = re.compile(r"^(?:\(\s*\d+/\d+\)\s+)?(upgrading|installing|reinstalling|removing|downgrading) (\S+?)\.*\s*$", re.I)
 EN_VERBS = {"upgrading": "aktualisiert", "installing": "installiert", "reinstalling": "neu installiert",
@@ -363,7 +369,7 @@ def run_activity(r, ph):
     return ""
 
 def timeline_html(r, raw_mode=False):
-    col = {"snapshot": theme["warn"], "pacman": theme["accent"], "aur": "#b57bee", "start": theme["muted"], "done": theme["ok"]}
+    col = {"snapshot": theme["warn"], "pacman": theme["accent"], "aur": "#b57bee", "lab": theme["accent"], "start": theme["muted"], "done": theme["ok"]}
     kcol = {"err": theme["err"], "warn": theme["warn"], "ok": theme["ok"], "dl": theme["muted"], "plan": theme["muted"], "hook": theme["muted"]}
     rows = []
     items = [(dt, ph, "raw", msg) for dt, ph, msg in r.raw] if raw_mode else r.events
@@ -1014,7 +1020,7 @@ class UpdatesPage(QWidget):
         have = r is not None and bool(r.phases)
         keys = [k for k, _, _ in STEPS]
         info = {}; now = DT.now()
-        enabled = {"snapshot": self.conf.get("SNAPSHOT", "1") == "1", "pacman": True, "aur": self.conf.get("AUR") == "1"}
+        enabled = {"snapshot": self.conf.get("SNAPSHOT", "1") == "1", "pacman": True, "lab": True, "aur": self.conf.get("AUR") == "1"}
         def times(k):
             a = r.start.get(k); b = r.end.get(k) or (r.done if r.done else None)
             return a, b
@@ -1049,7 +1055,7 @@ class UpdatesPage(QWidget):
             self.flow_title.setText("Geplanter Ablauf")
             on = self.enable.isChecked()
             for k in keys:
-                en = {"snapshot": self.snap.isChecked(), "pacman": True, "aur": self.aur.isChecked()}[k]
+                en = {"snapshot": self.snap.isChecked(), "pacman": True, "lab": True, "aur": self.aur.isChecked()}[k]
                 info[k] = ("idle", "Geplant", "") if on and en else ("off", "Aus", "")
         for k, (st, text, detail) in info.items(): self.rows[k].set(st, text, detail)
         if have and not running and result not in (None, "success") and info.get("aur", ("",))[0] == "failed":

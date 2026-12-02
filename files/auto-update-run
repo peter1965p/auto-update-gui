@@ -50,8 +50,19 @@ phase pacman
 /usr/bin/pacman -Syu --noconfirm ${IGN_ARGS[@]+"${IGN_ARGS[@]}"}
 rc=$?
 
+# Lab-Programme (nur Visual Death Lab OS): HomeLab, Lab-Zentrale, Starter aus dem GitHub-Stand; ein Fehler hier lässt pacman unberührt
+if [ -x /usr/local/bin/itlab-aktualisieren ]; then
+    phase lab
+    /usr/local/bin/itlab-aktualisieren 2>&1 | cat
+    [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+fi
+
 if [ "$AUR" = 1 ] && [ -n "$AUR_USER" ]; then
     phase aur
+    if ! command -v paru >/dev/null 2>&1 && [ -x /usr/local/bin/itlab-paru-einrichten ]; then
+        echo "== paru wird eingerichtet =="
+        /usr/local/bin/itlab-paru-einrichten 2>&1 | cat
+    fi
     echo "== AUR-Update (als $AUR_USER) =="
     # paru läuft über runuser in der Sitzung des Benutzers; die Journal-Zeilen eines solchen Prozesses gehören nicht zum
     # Dienst. Die Ausgabe deshalb durch den Dienst leiten (| cat), damit sie im Journal dieses Laufs steht.
