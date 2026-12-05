@@ -119,3 +119,7 @@ Die Software-Seiten stammen aus dem früheren Projekt *SoftCenter* (PySide6) und
 Gefällt dir das Tool? [☕ I need a Dollar or Coffee](https://github.com/sponsors/peter1965p)
 
 Prüfungen: `python3 -m unittest discover -s tests`
+
+## Lizenz
+
+MIT, siehe `LICENSE`. Eingebundene Bibliotheken (u. a. PyQt6, GPL) stehen unter ihren eigenen Lizenzen.
