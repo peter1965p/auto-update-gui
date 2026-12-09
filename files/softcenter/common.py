@@ -132,11 +132,24 @@ def make_qss(t):
     QLabel#muted, QLabel#desc {{ color: {t['muted']}; }}
     QLabel#desc {{ font-size: 12px; }}
     QLabel#mono {{ font-family: monospace; font-size: 12px; color: {t['muted']}; }}
-    QLabel#pill {{ border-radius: 11px; padding: 4px 14px; font-weight: 600; font-size: 12px;
-                  background: {t['hover']}; color: {t['muted']}; }}
-    QLabel#pill[state="on"]  {{ background: rgba(46,204,113,.18); color: {t['ok']}; }}
-    QLabel#pill[state="run"] {{ background: {t['card']}; color: {t['accent']}; border: 1px solid {t['accent']}; }}
-    QLabel#pill[state="err"] {{ background: rgba(229,83,75,.18); color: {t['err']}; }}
+    QLabel#pill {{ border-radius: 14px; padding: 6px 16px; font-weight: 700; font-size: 12px; letter-spacing: 1px;
+                  font-family: monospace; background: {t['card']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
+    QLabel#pill[state="on"]   {{ color: {t['ok']}; border: 1px solid {t['ok']}; }}
+    QLabel#pill[state="run"]  {{ color: {t['accent']}; border: 1px solid {t['accent']}; }}
+    QLabel#pill[state="warn"] {{ color: #ffd21f; border: 1px solid #ffd21f; }}
+    QLabel#pill[state="err"]  {{ color: #ff3b30; border: 1px solid #ff3b30; }}
+    QFrame#kachel {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 14px; }}
+    QLabel#kachelZahl {{ font-family: monospace; font-size: 28px; font-weight: 700; color: {t['text']}; background: transparent; }}
+    QLabel#kachelZahl[tone="accent"] {{ color: {t['accent']}; }}
+    QLabel#kachelZahl[tone="ok"]     {{ color: {t['ok']}; }}
+    QLabel#kachelZahl[tone="warn"]   {{ color: {t['warn']}; }}
+    QLabel#kachelZahl[tone="err"]    {{ color: {t['err']}; }}
+    QLabel#kachelZahl[tone="info"]   {{ color: #3daee9; }}
+    QLabel#kachelText {{ color: {t['muted']}; font-size: 12px; background: transparent; }}
+    QFrame#schritt {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 12px; }}
+    QFrame#schritt[state="active"] {{ border: 1px solid {t['accent']}; }}
+    QFrame#schritt[state="failed"] {{ border: 1px solid {t['err']}; }}
+    QLabel#schrittTitel {{ font-family: monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: {t['muted']}; background: transparent; }}
     QLabel#badge {{ border-radius: 17px; font-weight: 700; font-size: 14px;
                    background: {t['hover']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
     QLabel#badge[state="active"] {{ background: {t['accent']}; color: white; border: none; }}

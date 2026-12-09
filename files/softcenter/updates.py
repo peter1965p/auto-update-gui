@@ -17,6 +17,7 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
+from .cockpit import KachelReihe
 from . import activity, autopilot, buildinfo, reboot, repair
 from .repair_ui import AutopilotWorker
 from .trayanim import TrayAnimation
@@ -405,29 +406,33 @@ def timeline_html(r, raw_mode=False):
     return "<br>".join(rows) or f'<span style="color:{theme["muted"]}">Noch keine Ereignisse.</span>'
 
 
-class StepRow(QWidget):
+class StepRow(QFrame):
+    """Ein Schritt des Ablaufs als Chip: Rund-Zeichen, Titel, Zustand; Details nur beim aktiven oder fehlgeschlagenen Schritt."""
     def __init__(self, num, title, desc):
         super().__init__()
-        self.num = str(num)
-        lay = QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(14)
-        self.badge = make_label(self.num, "badge"); self.badge.setFixedSize(34, 34)
+        self.setObjectName("schritt"); self.num = str(num)
+        lay = QHBoxLayout(self); lay.setContentsMargins(12, 10, 14, 10); lay.setSpacing(10)
+        self.badge = make_label(self.num, "badge"); self.badge.setFixedSize(28, 28)
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignTop)
-        col = QVBoxLayout(); col.setSpacing(2)
+        col = QVBoxLayout(); col.setSpacing(1)
         col.addWidget(make_label(title, "rowTitle"))
-        self.desc = make_label(desc, "desc", True); col.addWidget(self.desc)
+        self.state = make_label("", "stState"); col.addWidget(self.state)
         self.detail = make_label("", "detail", True); self.detail.hide(); col.addWidget(self.detail)
         self.actbox = QVBoxLayout(); self.actbox.setSpacing(6); col.addLayout(self.actbox)       # z. B. "Paket aussetzen"
         self.acts = []
         lay.addLayout(col, 1)
-        self.state = make_label("", "stState"); self.state.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(self.state, 0, Qt.AlignmentFlag.AlignTop)
+        self.setToolTip(desc)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
     def set(self, state, text, detail=""):
         glyph = {"done": "✓", "failed": "✕", "off": "–", "active": "●"}.get(state, self.num)
         self.badge.setText(glyph); set_state(self.badge, state)
         self.state.setText(text); set_state(self.state, state)
-        self.detail.setText(detail); self.detail.setVisible(bool(detail)); set_state(self.detail, state)
+        show = bool(detail) and state in ("active", "failed")
+        self.detail.setText(detail if show else ""); self.detail.setVisible(show); set_state(self.detail, state)
+        if detail and not show: self.setToolTip(detail)
+        set_state(self, state)
         self.clear_actions()
         self.setEnabled(state != "off")
 
@@ -437,11 +442,31 @@ class StepRow(QWidget):
         self.acts = []
 
     def set_actions(self, actions):
-        """actions: Liste (Text, Funktion). Die Knöpfe stehen nebeneinander unter der Beschreibung."""
+        """actions: Liste (Text, Funktion). Die Knöpfe stehen untereinander unter dem Zustand."""
         self.clear_actions()
         for text, fn in actions:
             b = QPushButton(text); b.clicked.connect(fn); b.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             self.actbox.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft); self.acts.append(b)
+
+
+class ScheduleDialog(QDialog):
+    """Zeitplan, Optionen und Status in einem Fenster (die Karten gehören der Updates-Seite, hier liegen sie nur)."""
+    def __init__(self, page):
+        super().__init__(page)
+        self.page = page
+        self.setObjectName("root"); self.setWindowTitle("Zeitplan & Status"); self.setMinimumWidth(820)
+        lay = QVBoxLayout(self); lay.setContentsMargins(20, 18, 20, 16); lay.setSpacing(14)
+        lay.addWidget(make_label("Zeitplan & Status", "h1"))
+        cols = QHBoxLayout(); cols.setSpacing(14)
+        cols.addWidget(page.card_set, 1)
+        cols.addWidget(page.card_status, 1)
+        lay.addLayout(cols)
+        row = QHBoxLayout(); lay.addLayout(row)
+        self.hinweis = make_label("", "muted"); row.addWidget(self.hinweis, 1)
+        self.apply_btn = QPushButton("Anwenden"); self.apply_btn.setObjectName("primary"); self.apply_btn.setEnabled(False)
+        self.apply_btn.clicked.connect(page.apply); row.addWidget(self.apply_btn)
+        b = QPushButton("Fertig"); b.clicked.connect(self.accept); row.addWidget(b)
+
 
 class SystemDialog(QDialog):
     """Zeigt das erkannte System, aktive Repos und mögliche Zusatzquellen (nur Info, trägt nichts automatisch ein)."""
@@ -594,10 +619,8 @@ class UpdatesPage(QWidget):
         self.notified_ver = ""
 
         outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
-        self.scroll = scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame)
-        outer.addWidget(scroll, 1)
-        body = QWidget(); scroll.setWidget(body)
-        lay = QVBoxLayout(body); lay.setContentsMargins(22, 20, 22, 14); lay.setSpacing(14)
+        body = QWidget(); body.setObjectName("content"); outer.addWidget(body, 1)      # Cockpit: die Seite scrollt nicht
+        lay = QVBoxLayout(body); lay.setContentsMargins(0, 0, 0, 6); lay.setSpacing(14)
 
         # Die Kopfzeile zeigt das Hauptfenster; hier liegen nur die Werte (siehe header_changed)
         self.subtitle = make_label(""); self.pill = make_label("", "pill")
@@ -611,6 +634,11 @@ class UpdatesPage(QWidget):
         self.upd_btn.clicked.connect(self.self_update); urow.addWidget(self.upd_btn)
         b = QPushButton("Release ansehen"); b.clicked.connect(lambda: subprocess.Popen(["xdg-open", self.upd_url])); urow.addWidget(b)
         urow.addStretch()
+
+        # Kacheln: das Wichtigste in vier Zahlen
+        self.kacheln = KachelReihe([("Updates verfügbar", "–", None), ("Sicherheitslücken", "–", None),
+                                    ("geprüft und sicher", "0", "ok"), ("nächster Lauf", "–", "info")])
+        lay.addWidget(self.kacheln)
 
         # Karte: Zeitplan & Optionen
         self.card_set = c = Card("Einstellungen")
@@ -648,28 +676,6 @@ class UpdatesPage(QWidget):
         self.susp_lay = QVBoxLayout(); self.susp_lay.setSpacing(6); c.lay.addLayout(self.susp_lay)      # ausgesetzte Pakete
         c.lay.addStretch()      # Inhalt oben halten, auch wenn die rechte Spalte höher ist
 
-        # Karte: Ablauf
-        self.flow_title = make_label("", "muted")
-        self.card_flow = c = Card("Ablauf eines Updates", self.flow_title)
-        self.rows = {}
-        for i, (key, title, desc) in enumerate(STEPS, 1):
-            self.rows[key] = StepRow(i, title, desc); c.lay.addWidget(self.rows[key])
-        self.bar = PacBar(tux=True); c.lay.addWidget(self.bar)   # Platz wird in reflow() gewählt
-        self.live = make_label("", "mono", True); self.live.hide(); c.lay.addWidget(self.live)
-        lrow = QHBoxLayout(); c.lay.addLayout(lrow)
-        self.logbtn = QPushButton("Ablaufprotokoll anzeigen ▾"); self.logbtn.setObjectName("flat")
-        self.logbtn.clicked.connect(self.toggle_live); lrow.addWidget(self.logbtn)
-        self.rawbtn = QPushButton("Rohausgabe"); self.rawbtn.setObjectName("flat"); self.rawbtn.setCheckable(True)
-        self.rawbtn.setToolTip("Alle Zeilen unverändert (an) oder ausgewertete Ereignisse mit Symbolen (aus)"); self.rawbtn.hide()
-        self.rawbtn.setChecked(flag("rawview", True))      # Standard: Rohausgabe, Auswahl wird gemerkt
-        self.rawbtn.toggled.connect(lambda on: (cfg.setValue("rawview", on), self.refresh_liveview()))
-        lrow.addWidget(self.rawbtn); lrow.addStretch()
-        self.liveview = QTextEdit(); self.liveview.setReadOnly(True); self.liveview.setMinimumHeight(200)
-        self.liveview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)   # füllt freie Höhe
-        self.liveview.setFont(QFont("monospace", 9)); self.liveview.hide(); c.lay.addWidget(self.liveview)
-        self.cur_run = None; self.dl_hist = []; self._live_text = ""; self._spin = 0
-        self.spinner = QTimer(self); self.spinner.timeout.connect(self.spin_tick); self.spinner.start(110)
-
         # Karte: Status
         self.card_status = c = Card("Status")
         sg = QGridLayout(); sg.setHorizontalSpacing(14); sg.setVerticalSpacing(6); c.lay.addLayout(sg)
@@ -691,8 +697,35 @@ class UpdatesPage(QWidget):
         sg.addWidget(self.mirbtn, 5, 1, Qt.AlignmentFlag.AlignLeft)
         sg.setColumnStretch(1, 1); c.lay.addStretch()
 
+        self.sched = ScheduleDialog(self)
+
+        # Karte: Ablauf – Schritte als Chips, darunter der Fortschrittsbalken
+        self.flow_title = make_label("", "muted")
+        self.card_flow = c = Card("Ablauf eines Updates", self.flow_title)
+        self.rows = {}
+        steps = QHBoxLayout(); steps.setSpacing(10); c.lay.addLayout(steps)
+        for i, (key, title, desc) in enumerate(STEPS, 1):
+            self.rows[key] = StepRow(i, title, desc); steps.addWidget(self.rows[key], 1, Qt.AlignmentFlag.AlignTop)
+        self.bar = PacBar(tux=True); c.lay.addWidget(self.bar)
+        brow = QHBoxLayout(); c.lay.addLayout(brow)
+        self.live = make_label("", "mono", True); self.live.hide(); brow.addWidget(self.live, 1)
+        self.pct = make_label("", "kachelZahl"); self.pct.setStyleSheet("font-size: 16px;"); self.pct.hide(); brow.addWidget(self.pct)
+        self.cur_run = None; self.dl_hist = []; self._live_text = ""; self._spin = 0
+        self.spinner = QTimer(self); self.spinner.timeout.connect(self.spin_tick); self.spinner.start(110)
+        lay.addWidget(c)
+
+        # Karte: Live-Log (scrollt nur in sich selbst)
+        self.rawbtn = QPushButton("Rohausgabe"); self.rawbtn.setObjectName("flat"); self.rawbtn.setCheckable(True)
+        self.rawbtn.setToolTip("Alle Zeilen unverändert (an) oder ausgewertete Ereignisse mit Symbolen (aus)")
+        self.rawbtn.setChecked(flag("rawview", True))      # Standard: Rohausgabe, Auswahl wird gemerkt
+        self.rawbtn.toggled.connect(lambda on: (cfg.setValue("rawview", on), self.refresh_liveview()))
+        self.card_log = c = Card("Live-Log", self.rawbtn)
+        self.liveview = QTextEdit(); self.liveview.setReadOnly(True); self.liveview.setMinimumHeight(120)
+        self.liveview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.liveview.setFont(QFont("monospace", 9)); c.lay.addWidget(self.liveview, 1)
+
         # Karte: Verfügbare Updates
-        self.card_upd = c = Card("Verfügbare Updates")
+        self.card_upd = c = Card("Updates und Sicherheit")
         self.repolabel = make_label("System (pacman): nicht geprüft", wrap=True)
         self.aurlabel = make_label("AUR: nicht geprüft", wrap=True)
         self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []; self.audit_closed = []; self.audit_ready = {}; self.ap_thread = None
@@ -700,8 +733,11 @@ class UpdatesPage(QWidget):
         self.auditmore = QPushButton(); self.auditmore.setObjectName("flat"); self.auditmore.setVisible(False)
         self.auditmore.setCursor(Qt.CursorShape.PointingHandCursor); self.auditmore.clicked.connect(self.toggle_audit)
         self.auditok = make_label("", wrap=True); self.auditok.setStyleSheet(f"color: {theme['ok']};"); self.auditok.setVisible(False)
-        c.lay.addWidget(self.repolabel); c.lay.addWidget(self.aurlabel); c.lay.addWidget(self.auditlabel); c.lay.addWidget(self.auditok)
-        c.lay.addWidget(self.auditmore, 0, Qt.AlignmentFlag.AlignLeft)
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.Shape.NoFrame); sc.setStyleSheet("QScrollArea { background: transparent; }")
+        inner = QWidget(); inner.setStyleSheet("background: transparent;"); il = QVBoxLayout(inner); il.setContentsMargins(0, 0, 6, 0); il.setSpacing(10)
+        for w in (self.repolabel, self.aurlabel, self.auditlabel, self.auditok): il.addWidget(w)
+        il.addWidget(self.auditmore, 0, Qt.AlignmentFlag.AlignLeft); il.addStretch()
+        sc.setWidget(inner); c.lay.addWidget(sc, 1)
         arow = QHBoxLayout(); c.lay.addLayout(arow)
         self.checkbtn = QPushButton("Jetzt prüfen"); self.checkbtn.clicked.connect(self.check_updates); arow.addWidget(self.checkbtn)
         self.aurbtn = QPushButton("AUR im Terminal installieren"); self.aurbtn.clicked.connect(self.install_aur)
@@ -709,17 +745,18 @@ class UpdatesPage(QWidget):
         self.secbtn = QPushButton("Sicherheit: Details && Beheben …"); self.secbtn.setEnabled(False)
         self.secbtn.setToolTip("Erklärt jedes betroffene Paket (wozu, wer braucht es, läuft ein Dienst) und zeigt, was sich beheben lässt.")
         self.secbtn.clicked.connect(self.open_security); c.lay.addWidget(self.secbtn, 0, Qt.AlignmentFlag.AlignLeft)
-        c.lay.addStretch()
 
-        # Anordnung: breit = Einstellungen links, Status + Updates rechts, Ablauf darunter; schmal = eine Spalte
-        self.grid = QGridLayout(); self.grid.setSpacing(14); lay.addLayout(self.grid, 1)
-        self._wide = None; self._log_pref = None; self.reflow()
+        row = QHBoxLayout(); row.setSpacing(14); row.addWidget(self.card_upd, 5); row.addWidget(self.card_log, 8)
+        lay.addLayout(row, 1)
 
         # Fußleiste
         foot = QFrame(); foot.setObjectName("content"); outer.addWidget(foot)
         fl = QHBoxLayout(foot); fl.setContentsMargins(22, 8, 22, 16); fl.setSpacing(8)
         b = QPushButton("Schließen"); b.setObjectName("flat"); b.setToolTip("Fenster schließen, das Tool läuft im Systray weiter")
         b.clicked.connect(lambda: self.host.hide()); fl.addWidget(b); self.foot, self.closebtn = foot, b
+        self.schedbtn = QPushButton("⚙  Zeitplan && Status"); self.schedbtn.setObjectName("flat")
+        self.schedbtn.setToolTip("Zeitplan, Snapshot, AUR und Ausnahmen einstellen; Status von Mirrors und System")
+        self.schedbtn.clicked.connect(self.open_schedule); fl.addWidget(self.schedbtn)
         self.feedback = make_label("", "muted"); self.feedback.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred); fl.addWidget(self.feedback, 1)
         self.spendebtn = QPushButton("☕  I need a Dollar or Coffee"); self.spendebtn.setObjectName("spende")
         self.spendebtn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -731,8 +768,8 @@ class UpdatesPage(QWidget):
         self.rebootbtn.clicked.connect(self.ask_reboot); self.rebootbtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         fl.addWidget(self.rebootbtn)
         b = self.logbtn = QPushButton("Log anzeigen"); b.clicked.connect(self.show_log); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
-        b = self.runbtn = QPushButton("Jetzt ausführen"); b.clicked.connect(self.run_now); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
-        self.applybtn = QPushButton("Anwenden"); self.applybtn.setObjectName("primary")
+        b = self.runbtn = QPushButton("Jetzt ausführen"); b.setObjectName("primary"); b.clicked.connect(self.run_now); b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(b)
+        self.applybtn = QPushButton("Anwenden"); self.applybtn.hide()
         self.applybtn.clicked.connect(self.apply); self.applybtn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed); fl.addWidget(self.applybtn)
 
         # Systray
@@ -839,29 +876,10 @@ class UpdatesPage(QWidget):
         QTimer.singleShot(1500, lambda: os._exit(0))
 
     def reflow(self):
-        """Drei Stufen: breit (3 Spalten, alles auf einer Seite), mittel (2 Spalten + Ablauf darunter), schmal (1 Spalte)."""
-        mode = "triple" if self.width() >= 1140 else "double" if self.width() >= 700 else "single"
-        if mode == self._wide: return
-        self._wide = mode
-        g = self.grid
-        for cd in (self.card_set, self.card_flow, self.card_status, self.card_upd): g.removeWidget(cd)
-        self.bar.parentWidget().layout().removeWidget(self.bar)
-        if mode != "single": self.card_upd.lay.insertWidget(self.card_upd.lay.count() - 1, self.bar)   # unten, in der freien Fläche
-        else: self.card_flow.lay.insertWidget(4, self.bar)                                                # direkt unter den Schritten
-        for i in range(4): g.setRowStretch(i, 0)
-        for i in range(3): g.setColumnStretch(i, 0)
-        if mode == "triple":
-            g.addWidget(self.card_set, 0, 0, 2, 1); g.addWidget(self.card_status, 0, 1); g.addWidget(self.card_upd, 1, 1)
-            g.addWidget(self.card_flow, 0, 2, 2, 1)
-            g.setColumnStretch(0, 4); g.setColumnStretch(1, 4); g.setColumnStretch(2, 7); g.setRowStretch(1, 1)
-            if not self.liveview.isVisible() and self._log_pref is not False: self.set_live(True)   # Platz ist da: Protokoll gleich zeigen
-        elif mode == "double":
-            g.addWidget(self.card_set, 0, 0, 2, 1); g.addWidget(self.card_status, 0, 1); g.addWidget(self.card_upd, 1, 1)
-            g.addWidget(self.card_flow, 2, 0, 1, 2)
-            g.setColumnStretch(0, 1); g.setColumnStretch(1, 1); g.setRowStretch(1, 1); g.setRowStretch(2, 1)
-        else:
-            for i, cd in enumerate((self.card_set, self.card_flow, self.card_status, self.card_upd)): g.addWidget(cd, i, 0)
-            g.setColumnStretch(0, 1); g.setRowStretch(1, 1)
+        """Cockpit: feste Anordnung, nichts umzuordnen (Platzhalter für ältere Aufrufe)."""
+
+    def open_schedule(self):
+        self.sched.show(); self.sched.raise_(); self.sched.activateWindow()
 
     def fit_footer(self):
         """Fußleiste an die Breite anpassen: erst wird der Kaffee-Knopf kurz, dann verschwindet er, dann werden alle
@@ -876,8 +894,9 @@ class UpdatesPage(QWidget):
         platz = self.width() - rand.left() - rand.right()
         for kaffee, (neustart, log, lauf) in stufen:
             self.rebootbtn.setText(neustart); self.logbtn.setText(log); self.runbtn.setText(lauf)
+            self.schedbtn.setText("⚙  Zeitplan && Status" if kaffee == voll[0] else "⚙")
             self.spendebtn.setText(kaffee or kurz[0]); self.spendebtn.setVisible(spende and kaffee is not None)
-            knoepfe = [k for k in (self.closebtn, self.spendebtn, self.rebootbtn, self.logbtn, self.runbtn, self.applybtn)
+            knoepfe = [k for k in (self.closebtn, self.schedbtn, self.spendebtn, self.rebootbtn, self.logbtn, self.runbtn, self.applybtn)
                        if not k.isHidden()]
             for k in knoepfe:
                 k.ensurePolished()
@@ -888,23 +907,20 @@ class UpdatesPage(QWidget):
         self.fit_footer()
         super().resizeEvent(e); self.reflow()
 
-    def toggle_live(self):
-        self._log_pref = not self.liveview.isVisible()      # Wunsch des Benutzers merken (wird nicht mehr automatisch überstimmt)
-        self.set_live(self._log_pref)
-
-    def set_live(self, show):
-        self.liveview.setVisible(show); self.rawbtn.setVisible(show)
-        self.logbtn.setText("Ablaufprotokoll verbergen ▴" if show else "Ablaufprotokoll anzeigen ▾")
-        if show: self.refresh_liveview()
+    def set_live(self, show=True):
+        """Das Protokoll ist im Cockpit immer sichtbar."""
+        self.refresh_liveview()
 
     def spin_tick(self):
         """Kleiner Spinner vor der Statuszeile: zeigt, dass das Tool lebt, auch wenn pacman gerade nichts ausgibt."""
+        if not self.was_active or self.bar.indeterminate(): self.pct.setText("")
+        else: self.pct.setText(f"{int(100 * (self.bar.val - self.bar.lo) / (self.bar.hi - self.bar.lo))} %")
+        self.pct.setVisible(bool(self.pct.text()))
         if not self.live.isVisible(): return
         self._spin = (self._spin + 1) % 10
         self.live.setText("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[self._spin] + "  " + self._live_text)
 
     def refresh_liveview(self):
-        if not self.liveview.isVisible(): return
         sb = self.liveview.verticalScrollBar(); at_end = sb.value() >= sb.maximum() - 4; pos = sb.value()
         h = f'<span style="color:{theme["muted"]}">Noch kein Lauf aufgezeichnet.</span>' if self.cur_run is None \
             else timeline_html(self.cur_run, self.rawbtn.isChecked())
@@ -949,21 +965,37 @@ class UpdatesPage(QWidget):
         else: s = "Das System wird 5 Minuten nach jedem Start aktualisiert."
         self.summary.setText(s)
         dirty = self.saved is not None and self.ui_state() != self.saved
-        self.applybtn.setEnabled(dirty)
+        self.applybtn.setEnabled(dirty); self.applybtn.setVisible(dirty); self.fit_footer()
+        self.sched.apply_btn.setEnabled(dirty); self.sched.hinweis.setText("● Ungespeichert" if dirty else "")
         self.feedback.setText("● Ungespeichert" if dirty else self.feedback.text() if self.feedback.property("keep") else "")
         self.refresh_header()
         self.render_steps(self.was_active, self.cur_run if self.was_active else (self.last[0] if self.last else None), None if self.was_active or not self.last else self.last[1])
 
     # ---- Anzeige
+    def hinweise(self):
+        """Dinge, die Aufmerksamkeit brauchen: Neustart empfohlen, Sicherheitslücken mit Fix, fehlgeschlagener Lauf."""
+        h = []
+        if getattr(self, "reboot_reasons", None): h.append("Neustart empfohlen")
+        fix = [a for a in self.audit if a["fix"]]
+        if fix: h.append(f"{len(fix)} Sicherheits-Fix" + ("es" if len(fix) > 1 else ""))
+        return h
+
     def refresh_header(self, running=None):
         running = self.was_active if running is None else running
+        failed = bool(self.last) and self.last[1] not in (None, "success") and not running
         if running:
-            self.pill.setText("● Update läuft"); set_state(self.pill, "run"); self.subtitle.setText("Das System wird gerade aktualisiert")
+            self.pill.setText("● UPDATE LÄUFT"); set_state(self.pill, "run"); self.subtitle.setText("Das System wird gerade aktualisiert")
+        elif failed:
+            self.pill.setText("● LETZTER LAUF FEHLGESCHLAGEN"); set_state(self.pill, "err")
+            self.subtitle.setText(self.schedule_text(self.saved) if self.saved and self.saved[0] else "Keine automatischen Updates geplant")
+        elif self.hinweise():
+            self.pill.setText("● ACHTUNG: " + ", ".join(self.hinweise()).upper()); set_state(self.pill, "warn")
+            self.subtitle.setText(self.schedule_text(self.saved) if self.saved and self.saved[0] else "Keine automatischen Updates geplant")
         elif self.saved and self.saved[0]:
-            self.pill.setText("● Aktiv"); set_state(self.pill, "on")
+            self.pill.setText("● SYSTEM IDLE"); set_state(self.pill, "on")
             self.subtitle.setText(self.schedule_text(self.saved))
         else:
-            self.pill.setText("Deaktiviert"); set_state(self.pill, "off"); self.subtitle.setText("Keine automatischen Updates geplant")
+            self.pill.setText("AUTO-UPDATE AUS"); set_state(self.pill, "off"); self.subtitle.setText("Keine automatischen Updates geplant")
         self.header_changed.emit(self.subtitle.text(), self.pill.text(), self.pill.property("state") or "off")
 
     def schedule_text(self, s):
@@ -975,6 +1007,7 @@ class UpdatesPage(QWidget):
     def refresh_status(self):
         mode = self.conf.get("MODE")
         nxt = parse_ts(sh("systemctl", "show", "auto-update.timer", "-p", "NextElapseUSecRealtime", "--value").stdout)
+        self.next_run = nxt
         if self.saved and not self.saved[0]: self.st_next.setText("– (deaktiviert)")
         elif nxt: self.st_next.setText(f"{fmt_dt(nxt)}  ({fmt_delta(QDateTime.currentDateTime().secsTo(nxt))})")
         elif mode == "boot": self.st_next.setText("5 Minuten nach dem nächsten Systemstart")
@@ -989,7 +1022,7 @@ class UpdatesPage(QWidget):
             self.st_last.setText(f"{fmt_dt(ts)}\n{'✓' if ok else '✕'} {RESULTS.get(res, res or '–')}")
         else:
             self.st_last.setText("Noch nie ausgeführt")
-        self.refresh_mirrors()
+        self.refresh_mirrors(); self.refresh_kacheln()
 
     def fetch_run(self):
         """Journal des aktuellen/letzten Laufs holen und auswerten (None, wenn es keinen gibt)."""
@@ -1356,6 +1389,7 @@ class UpdatesPage(QWidget):
         more = audit_collapsible(self.audit)
         self.auditmore.setVisible(more)
         self.auditmore.setText("Weniger anzeigen ▴" if self.audit_expanded else f"Alle {len(self.audit)} anzeigen ▾")
+        self.audit_ok_seen = True; self.refresh_kacheln()
 
     def maybe_autopilot(self):
         """Startet höchstens alle 12 Stunden einen Lauf des Sicherheits-Autopiloten, wenn er eingeschaltet ist und der Rechner ruhig ist."""
@@ -1433,6 +1467,27 @@ class UpdatesPage(QWidget):
             self.checkbtn.setEnabled(True); self.checkbtn.setText("Jetzt prüfen")
             self.update_tray_badge()
 
+    def refresh_kacheln(self):
+        """Füllt die vier Kacheln aus dem, was die Seite schon weiß."""
+        k = self.kacheln
+        if self.counts:
+            n = sum(self.counts.values())
+            k[0].set(n, f"Updates · {self.counts.get('repo', 0)} System · {self.counts.get('aur', 0)} AUR", "accent" if n else "ok")
+        else:
+            k[0].set("–", "Updates · noch nicht geprüft", None)
+        sev = Counter(a.get("sev", "") for a in self.audit)
+        hoch = sev.get("critical", 0) + sev.get("high", 0)
+        if self.audit:
+            k[1].set(len(self.audit), f"Sicherheitslücken · {hoch} hoch · {sev.get('medium', 0)} mittel", "err" if hoch else "warn")
+        else:
+            k[1].set(0 if hasattr(self, "audit_ok_seen") else "–", "Sicherheitslücken", "ok" if hasattr(self, "audit_ok_seen") else None)
+        k[2].set(len(self.audit_closed) + len(self.audit_ready), "geprüft und sicher" +
+                 (": " + ", ".join(sorted(a["name"] for a in self.audit_closed)[:3]) if self.audit_closed else ""), "ok")
+        txt = self.st_next.text()
+        if self.saved and not self.saved[0]: k[3].set("aus", "nächster Lauf · Automatik ist aus", None)
+        elif getattr(self, "next_run", None): k[3].set(self.next_run.toString("dd.MM. HH:mm"), "nächster Lauf · " + self.schedule_text(self.saved).lower() if self.saved else "nächster Lauf", "info")
+        else: k[3].set("–", "nächster Lauf · " + (txt.split("\n")[0] if txt and txt != "–" else "unbekannt"), None)
+
     def watch_activity(self):
         self.dreher.setzen(self.was_active or activity.laeuft())
 
@@ -1455,6 +1510,7 @@ class UpdatesPage(QWidget):
         else:
             self.tray.setIcon(base); self.tray.setToolTip("Visual Death SysUpdate – alles aktuell")
         self.notified = n
+        self.refresh_kacheln(); self.refresh_header()
         fixable = [a for a in self.audit if a["fix"]]
         if fixable:
             self.tray.setToolTip(self.tray.toolTip() + f"\n⚠ {len(fixable)} Paket(e) mit Sicherheitslücke und verfügbarem Fix")

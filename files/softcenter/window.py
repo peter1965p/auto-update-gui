@@ -1,15 +1,13 @@
 """Hauptfenster: Seitenleiste mit Bereichen, Kopfzeile und die Seiten (Updates, Software, Wartung, System)."""
 import html
-import math
 import shlex
-import time
 
 from PyQt6.QtCore import QEvent, QSize, Qt, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                              QStackedWidget, QVBoxLayout, QWidget)
 
-from . import backend, common, hints, system_info
+from . import backend, common, cockpit, hints, system_info
 from .about import AuthorCard
 from .catalog import CURATED, GROUPS
 from .common import app_icon, apply_theme, cfg, make_label, set_state, theme
@@ -42,6 +40,7 @@ class PageHeader(QWidget):
         self.pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.pill.setVisible(False)
         self.pill_rest = ""
+        self.pulse_state = "on"
         self.pulse = QTimer(self)
         self.pulse.setInterval(50)
         self.pulse.timeout.connect(self.pulse_tick)
@@ -65,9 +64,10 @@ class PageHeader(QWidget):
         self.title.setText(title)
         self.subtitle.setText(subtitle)
         self.pill.setVisible(bool(pill))
+        self.pulse_state = state
         if pill:
             set_state(self.pill, state)
-            if state == "run" and pill.startswith("●"):
+            if state in cockpit.PUNKT and pill.startswith("●"):
                 self.pill_rest = html.escape(pill[1:])
                 self.pulse.start()
                 self.pulse_tick()
@@ -78,11 +78,10 @@ class PageHeader(QWidget):
             self.pulse.stop()
 
     def pulse_tick(self):
-        """Der Punkt vor "Update läuft" pulsiert in Neongrün (#39ff14), der Rest des Textes bleibt ruhig."""
-        w = (math.sin(time.monotonic() * 2 * math.pi / 1.4) + 1) / 2
-        lo, hi = (10, 70, 12), (57, 255, 20)
-        c = "#%02x%02x%02x" % tuple(round(a + (b - a) * w) for a, b in zip(lo, hi))
-        self.pill.setText(f'<span style="color:{c}">●</span>{self.pill_rest}')
+        """Der Punkt im Status-Chip pulsiert: grün (alles ruhig), gelb (Achtung), rot (Alarm). Der Text bleibt ruhig."""
+        c = cockpit.punkt_farbe(self.pulse_state)
+        if c:
+            self.pill.setText(f'<span style="color:{c}">●</span>{self.pill_rest}')
 
 
 class MainWindow(QWidget):
