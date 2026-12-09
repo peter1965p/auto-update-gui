@@ -5,7 +5,8 @@ Hauptaktion. So sieht es von vorne bis innen gleich aus."""
 import math
 import time
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, QTimer
+from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from .common import make_label, repolish, set_state
@@ -233,3 +234,98 @@ class FlowLayout(QLayout):
             x += b.width() + self._abstand
             zeile = max(zeile, b.height())
         return y + zeile - rect.y()
+
+
+STEELBLUE = "#4682B4"
+
+
+class FortschrittsBalken(QWidget):
+    """Schlichter Fortschrittsbalken in SteelBlue. Gleiche Schnittstelle wie der frühere PacBar (setRange, setValue, set_mode).
+    Unbestimmt (Bereich 0 bis 0) läuft ein Streifen hin und her."""
+    TEXTE = {"ready": "Bereit", "run": "", "clear": "Fertig", "over": "Fehler"}
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(26)
+        self.lo, self.hi, self.val, self.shown, self.mode = 0, 100, 0, 0.0, "ready"
+        self.t0 = time.monotonic()
+        self.tm = QTimer(self)
+        self.tm.setInterval(33)
+        self.tm.timeout.connect(self._tick)
+
+    def set_mode(self, mode):
+        if mode == self.mode:
+            return
+        self.mode = mode
+        if mode == "run":
+            self.shown = 0.0
+        self.update()
+
+    def setRange(self, lo, hi):
+        self.lo, self.hi = lo, hi
+
+    def setValue(self, v):
+        self.val = v
+
+    def indeterminate(self):
+        return self.hi <= self.lo
+
+    def showEvent(self, e):
+        self.tm.start()
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self.tm.stop()
+        super().hideEvent(e)
+
+    def _tick(self):
+        ziel = 0.0 if self.indeterminate() else min(1.0, max(0.0, (self.val - self.lo) / (self.hi - self.lo)))
+        if ziel < self.shown - .3:
+            self.shown = ziel
+        self.shown += (ziel - self.shown) * .15
+        if abs(ziel - self.shown) < .001:
+            self.shown = ziel
+        if self.mode == "run":
+            self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        spur = QRectF(0.5, 0.5, w - 1, h - 1)
+        p.setPen(QPen(QColor(STEELBLUE).darker(160), 1))
+        p.setBrush(QColor(0, 0, 0, 70))
+        p.drawRoundedRect(spur, h / 2, h / 2)
+        farbe = QColor("#ff3b30") if self.mode == "over" else QColor(STEELBLUE)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(farbe)
+        p.setClipPath(self._rund(spur))
+        jetzt = time.monotonic() - self.t0
+        if self.mode in ("clear", "over"):
+            p.drawRect(QRectF(0, 0, w, h))
+        elif self.mode == "run":
+            if self.indeterminate():
+                breite = w * .28
+                ph = (jetzt / 1.6) % 1.0
+                x = (1 - abs(2 * ph - 1)) * (w - breite)
+                p.drawRoundedRect(QRectF(x, 0, breite, h), h / 2, h / 2)
+            else:
+                p.drawRect(QRectF(0, 0, max(h, w * self.shown), h))
+        p.setClipping(False)
+        text = self.TEXTE[self.mode]
+        if self.mode == "run" and not self.indeterminate():
+            text = f"{int(self.shown * 100)} %"
+        if text:
+            f = p.font()
+            f.setPixelSize(12)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("white"))
+            p.drawText(spur, Qt.AlignmentFlag.AlignCenter, text)
+
+    @staticmethod
+    def _rund(r):
+        from PyQt6.QtGui import QPainterPath
+        pfad = QPainterPath()
+        pfad.addRoundedRect(r, r.height() / 2, r.height() / 2)
+        return pfad

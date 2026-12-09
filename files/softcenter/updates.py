@@ -16,8 +16,7 @@ from types import SimpleNamespace
 from . import common
 from .common import *
 from .sysdetect import *
-from .pacbar import PacBar
-from .cockpit import KachelReihe
+from .cockpit import FortschrittsBalken, KachelReihe
 from . import activity, autopilot, buildinfo, reboot, repair
 from .repair_ui import AutopilotWorker
 from .trayanim import TrayAnimation
@@ -706,7 +705,7 @@ class UpdatesPage(QWidget):
         steps = QHBoxLayout(); steps.setSpacing(10); c.lay.addLayout(steps)
         for i, (key, title, desc) in enumerate(STEPS, 1):
             self.rows[key] = StepRow(i, title, desc); steps.addWidget(self.rows[key], 1, Qt.AlignmentFlag.AlignTop)
-        self.bar = PacBar(tux=True); c.lay.addWidget(self.bar)
+        self.bar = FortschrittsBalken(); c.lay.addWidget(self.bar)
         brow = QHBoxLayout(); c.lay.addLayout(brow)
         self.live = make_label("", "mono", True); self.live.hide(); brow.addWidget(self.live, 1)
         self.pct = make_label("", "kachelZahl"); self.pct.setStyleSheet("font-size: 16px;"); self.pct.hide(); brow.addWidget(self.pct)
@@ -913,9 +912,7 @@ class UpdatesPage(QWidget):
 
     def spin_tick(self):
         """Kleiner Spinner vor der Statuszeile: zeigt, dass das Tool lebt, auch wenn pacman gerade nichts ausgibt."""
-        if not self.was_active or self.bar.indeterminate(): self.pct.setText("")
-        else: self.pct.setText(f"{int(100 * (self.bar.val - self.bar.lo) / (self.bar.hi - self.bar.lo))} %")
-        self.pct.setVisible(bool(self.pct.text()))
+        self.pct.setVisible(False)       # das Prozent steht jetzt im Balken selbst
         if not self.live.isVisible(): return
         self._spin = (self._spin + 1) % 10
         self.live.setText("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[self._spin] + "  " + self._live_text)

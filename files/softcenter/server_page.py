@@ -45,7 +45,7 @@ class ServerDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("root")
         self.setWindowTitle("Server verbinden")
-        self.setMinimumWidth(560)
+        self.setMinimumSize(560, 640)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 16)
         lay.setSpacing(10)

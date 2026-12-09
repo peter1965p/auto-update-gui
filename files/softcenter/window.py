@@ -13,7 +13,7 @@ from .catalog import CURATED, GROUPS
 from .common import app_icon, apply_theme, cfg, make_label, set_state, theme
 from .assistant import AssistantPage
 from .docker_page import DockerPage
-from .server_page import ServerPage, gesehen
+from .server_page import ServerDialog, ServerPage, gesehen
 from .maintenance import MaintenancePage
 from .pages import AdvisorPage, OverviewPage
 from .software import SoftwarePage
@@ -135,6 +135,7 @@ class MainWindow(QWidget):
         self._add_item("Von Windows kommend", ("windows", ""))
         self._add_item("Docker", ("docker", ""))
         self.server_abschnitt = None
+        self.nav_verbinden = None        # „Server verbinden …“ nur, solange noch kein Server bekannt ist
         self._add_section("Entdecken")
         self._add_item("Software & Pakete", ("group", "Alle Kategorien"))
         self.nav.currentItemChanged.connect(self.on_nav_changed)
@@ -192,6 +193,15 @@ class MainWindow(QWidget):
     def server_menue(self):
         """Das Server-Cockpit gibt es nur, wenn ein Server wirklich geantwortet hat."""
         da = self.server_abschnitt is not None
+        if not gesehen() and self.nav_verbinden is None:
+            zeile = next(i for i in range(self.nav.count()) if self.nav.item(i).text() == "ENTDECKEN")
+            self.nav_verbinden = QListWidgetItem("Server verbinden …")
+            self.nav_verbinden.setData(Qt.ItemDataRole.UserRole, ("serververbinden", ""))
+            self.nav_verbinden.setSizeHint(QSize(0, 36))
+            self.nav.insertItem(zeile, self.nav_verbinden)
+        elif gesehen() and self.nav_verbinden is not None:
+            self.nav.takeItem(self.nav.row(self.nav_verbinden))
+            self.nav_verbinden = None
         if gesehen() and not da:
             zeile = next(i for i in range(self.nav.count()) if self.nav.item(i).text() == "ENTDECKEN")
             kopf = QListWidgetItem("BETRIEB")
@@ -280,6 +290,17 @@ class MainWindow(QWidget):
         if item is None or item.data(Qt.ItemDataRole.UserRole) is None:
             return
         kind, name = item.data(Qt.ItemDataRole.UserRole)
+        if kind == "serververbinden":
+            # Dialog öffnen, danach zurück zur vorherigen Seite (oder ins Cockpit, wenn es geklappt hat)
+            zurueck = _prev
+            d = ServerDialog(self)
+            d.verbunden.connect(self.server_verbunden)
+            d.exec()
+            if gesehen() and self.server_abschnitt:
+                self.nav.setCurrentItem(self.server_abschnitt[1])
+            else:
+                self.nav.setCurrentItem(zurueck if zurueck is not None else self.nav_updates)
+            return
         if kind == "updates":
             self.stack.setCurrentIndex(PAGE_UPDATES)
             self.show_updates_header()
