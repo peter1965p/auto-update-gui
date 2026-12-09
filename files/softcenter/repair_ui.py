@@ -84,7 +84,7 @@ class RepairWorker(QObject):
     log = pyqtSignal(str)
     step = pyqtSignal(str)
     done = pyqtSignal(object)
-    failed = pyqtSignal(str)
+    failed = pyqtSignal(str, bool)
 
     def __init__(self, pkg, anbieter, skip_pgp):
         super().__init__()
@@ -98,11 +98,13 @@ class RepairWorker(QObject):
             res = repair.repair(self.pkg, data, self.log.emit, self.step.emit, self.anbieter, self.skip_pgp, lambda: self.cancel)
             self.done.emit(res)
         except repair.Abbruch:
-            self.failed.emit("Abgebrochen.")
+            self.failed.emit("Abgebrochen.", False)
+        except repair.KeinFix as e:
+            self.failed.emit(str(e), True)
         except (repair.Fehler, ai.KiFehler) as e:
-            self.failed.emit(str(e))
+            self.failed.emit(str(e), False)
         except Exception as e:      # nichts darf die App mitreißen
-            self.failed.emit(f"Unerwarteter Fehler: {e}")
+            self.failed.emit(f"Unerwarteter Fehler: {e}", False)
 
 
 class RepairDialog(QDialog):
@@ -231,11 +233,18 @@ class RepairDialog(QDialog):
         self.start_b.setEnabled(True)
         self.combo.setEnabled(True)
 
-    def on_failed(self, msg):
+    def on_failed(self, msg, nofix=False):
         self.stop_thread()
-        self.step_label.setText("Nicht geschafft: " + msg)
+        if nofix:
+            self.step_label.setText("Die KI sieht hier nichts zu reparieren – nichts gebaut, nichts geändert. Ihre Begründung: " + msg
+                                    + "\n\nHeißt meist: Die Meldung ist veraltet, die Lücke ist in deiner Version schon zu. "
+                                    "Mit „Nochmal fragen“ kannst du es erneut versuchen.")
+            self.start_b.setText("Nochmal fragen")
+        else:
+            self.step_label.setText("Nicht geschafft: " + msg)
+            self.start_b.setText("Erneut versuchen")
+        self.logbox.appendPlainText("\n" + ("KI: " if nofix else "Fehler: ") + msg)
         self.skip_row.setVisible("Signatur" in msg)
-        self.start_b.setText("Erneut versuchen")
 
     def on_done(self, res):
         self.stop_thread()

@@ -29,6 +29,7 @@ MARKER = Path.home() / ".local" / "share" / "visual-death-sysupdate" / "selfpatc
 GITLAB = "https://gitlab.archlinux.org/archlinux/packaging/packages/"
 ARCH_API = "https://archlinux.org/packages/search/json/?name="
 AVG_URL = "https://security.archlinux.org/%s.json"
+CVE_URL = "https://security.archlinux.org/%s.json"      # je CVE mit Kurzbeschreibung
 
 # Anmelde- und Systembausteine: In der ersten Fassung wird hier nicht repariert. Geht ein Patch schief, startet der Rechner
 # nicht mehr oder man kommt nicht mehr hinein. (Geschützte Pakete des Backends gehören ebenfalls dazu.)
@@ -42,6 +43,9 @@ SRC_EXT = (".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".py", ".pl", ".pm", ".go"
            ".in", ".xs", ".m", ".vala", ".ts")
 SKIP_DIR = {".git", "test", "tests", "testsuite", "doc", "docs", "po", "m4", "contrib", "examples", "debian", "autom4te.cache"}
 MAX_FILES_IN_TREE = 1200
+BIG_FILE = 40_000          # größere Dateien schickt die App nicht ganz, sondern die Stellen, die die KI aus einer Funktionsliste wählt
+MAX_RANGES = 4
+MAX_RANGE_LINES = 350
 MAX_PROMPT_FILE = 60_000
 MAX_PROMPT_TOTAL = 140_000
 MAX_DIFF_FILES = 8
@@ -54,6 +58,10 @@ class Abbruch(Exception):
 
 class Fehler(Exception):
     """Ein Schritt ist gescheitert; der Text ist für den Nutzer gedacht."""
+
+
+class KeinFix(Fehler):
+    """Die KI sieht nichts zu reparieren (z. B. Meldung veraltet) oder kann es mit dem gezeigten Material nicht sicher: kein Fehler der App."""
 
 
 # ---------------------------------------------------------------- Eignung
@@ -140,7 +148,15 @@ def advisories(pkg, tracker_data, fetch=fetch_text, installed=""):
                 refs = json.loads(fetch(AVG_URL % r["name"])).get("references", [])
             except (Fehler, ValueError, KeyError):
                 pass
-            res.append(dict(avg=r["name"], severity=r.get("severity", ""), type=r.get("type", ""), affected=r.get("affected", ""),
+            descr = {}
+            for c in r.get("issues", [])[:6]:
+                try:
+                    t = json.loads(fetch(CVE_URL % c)).get("description")
+                    if isinstance(t, str) and t:
+                        descr[c] = t[:400]
+                except (Fehler, ValueError, AttributeError):
+                    pass
+            res.append(dict(avg=r["name"], descr=descr, severity=r.get("severity", ""), type=r.get("type", ""), affected=r.get("affected", ""),
                             fixed=r.get("fixed") or "", issues=r.get("issues", []), refs=[x for x in refs if isinstance(x, str)],
                             newer=installed_newer(installed, r.get("affected", "")) and not r.get("fixed")))
     return res
@@ -244,8 +260,9 @@ SYSTEM_PATCH = ("You are a careful security engineer fixing a vulnerability in a
                 "fix it with the material shown, answer exactly: NO_FIX followed by one sentence why. Output only the diff in one "
                 "```diff block, no explanation. Important: the advisory may be stale. If the installed version is newer than the last affected "
                 "one and the code shown already contains the fix, or the described flaw does not exist in it, answer exactly NO_FIX "
-                "followed by one sentence saying so. If the flaw is still present, fix it in the current code: the result is a rebuilt, "
-                "patched current version. Never invent a flaw to have something to fix.")
+                "followed by one sentence saying so AND an evidence line quoting the exact code lines (with file name) that already contain the "
+                "fix. If the flaw is still present in the code shown, you must fix it in the current code: the result is a rebuilt, patched "
+                "current version. Never invent a flaw to have something to fix.")
 
 
 def advisory_text(pkg, version, advs):
@@ -254,6 +271,7 @@ def advisory_text(pkg, version, advs):
         lines.append(f"- {a['avg']} ({a['severity']}, {a['type']}), last version marked affected: {a['affected']}, "
                      f"fixed version recorded: {a['fixed'] or 'none'}, issues: {', '.join(a['issues'])}"
                      + (f" -- NOTE: the installed version {version} is NEWER than the last affected one, the entry may be stale" if a.get("newer") else ""))
+        lines += [f"  {c}: {t}" for c, t in a.get("descr", {}).items()]
         lines += [f"  reference: {r}" for r in a["refs"][:8]]
     return "\n".join(lines)
 
@@ -317,16 +335,84 @@ def try_patch(srcdir, diff, apply=False):
         f.unlink(missing_ok=True)
 
 
-def prompt_patch(advtext, srcdir, files, template=""):
+SYSTEM_RANGES = ("You are a security engineer. Some source files are too large to show in full. For each file you get an outline of "
+                 "its functions as 'line: signature'. Pick the functions most likely to contain the vulnerable code described in the "
+                 "advisory. Answer with JSON only: "
+                 '{"ranges": [{"file": "path", "start": 120, "end": 380}, ...]} with at most 4 ranges per file, each at most 350 lines, '
+                 "covering whole functions (start at the signature line, end after the closing brace).")
+FUNC_LINE = re.compile(r"^(?:[A-Za-z_][\w\s\*]*[\s\*][A-Za-z_]\w*\s*\(|\s*(?:async\s+)?(?:def|func|function|fn)\s+\w+|sub\s+\w+)")
+
+
+def outline(path, limit=700):
+    """Funktionsliste einer Quelltext-Datei als 'Zeile: Kopfzeile' (für Dateien, die zu groß zum Mitschicken sind)."""
+    res = []
+    for n, line in enumerate(Path(path).read_text(errors="replace").splitlines(), 1):
+        if FUNC_LINE.match(line) and not line.rstrip().endswith(";") and not line.lstrip().startswith(("#", "if ", "while ", "return ")):
+            res.append(f"{n}: {line.strip()[:120]}")
+            if len(res) >= limit:
+                break
+    return res
+
+
+def parse_ranges(text, srcdir, files):
+    """Aus der KI-Antwort die Zeilenbereiche je Datei: {Path: [(von, bis)]}. Nur Dateien aus `files`, begrenzt und zusammengefasst."""
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        wanted = json.loads(m.group(0)).get("ranges", []) if m else []
+    except ValueError:
+        wanted = []
+    res = {}
+    allowed = {p.resolve(): p for p in files}
+    for r in wanted if isinstance(wanted, list) else []:
+        try:
+            p = safe_path(srcdir, str(r["file"]))
+            a, b = int(r["start"]), int(r["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not p or p.resolve() not in allowed or b < a:
+            continue
+        key = allowed[p.resolve()]
+        res.setdefault(key, [])
+        if len(res[key]) < MAX_RANGES:
+            res[key].append((max(1, a - 5), min(b + 5, a + MAX_RANGE_LINES)))
+    for k, v in res.items():
+        v.sort()
+        merged = []
+        for a, b in v:
+            if merged and a <= merged[-1][1] + 1:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        res[k] = merged
+    return res
+
+
+def sections_for(srcdir, files, ranges):
+    """Die Abschnitte für den Patch-Auftrag: kleine Dateien ganz, große nur in den gewählten Bereichen (ohne Bereiche: der Anfang)."""
+    root, res = Path(srcdir).resolve(), []
+    for p in files:
+        text = p.read_text(errors="replace")
+        rel = p.relative_to(root)
+        if len(text) <= BIG_FILE:
+            res.append((str(rel), text))
+        elif ranges.get(p):
+            lines = text.splitlines()
+            for a, b in ranges[p]:
+                res.append((f"{rel}, lines {a}-{min(b, len(lines))} (excerpt)", "\n".join(lines[a - 1:b])))
+        else:
+            res.append((f"{rel} (first part only)", text[:MAX_PROMPT_FILE]))
+    return res
+
+
+def prompt_patch(advtext, sections, template=""):
     parts, total = [advisory_text_header(advtext)], 0
     if template:
         parts.append("Upstream fix (template, may not apply as is):\n```diff\n" + template[:40_000] + "\n```")
-    for p in files:
-        body = p.read_text(errors="replace")[:MAX_PROMPT_FILE]
+    for label, body in sections:
         total += len(body)
         if total > MAX_PROMPT_TOTAL:
             break
-        parts.append(f"=== {p.relative_to(Path(srcdir).resolve())} ===\n{body}")
+        parts.append(f"=== {label} ===\n{body}")
     return "\n\n".join(parts)
 
 
@@ -438,14 +524,21 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
         log("Dateien: " + ", ".join(str(p.relative_to(srcdir.resolve())) for p in files))
         step("KI schreibt den Fix")
         template = templates[0] if templates else ""
-        nachricht = prompt_patch(advtext, srcdir, files, template)
+        big = [p for p in files if p.stat().st_size > BIG_FILE]
+        ranges = {}
+        if big:
+            step("KI wählt die Stellen in großen Dateien")
+            ol = "\n\n".join(f"=== {p.relative_to(srcdir.resolve())} ===\n" + "\n".join(outline(p)) for p in big)
+            ranges = parse_ranges(ai.frage(SYSTEM_RANGES, advisory_text_header(advtext) + "\n\n" + ol, anbieter), srcdir, big)
+            log("Stellen: " + "; ".join(f"{p.name} {a}-{b}" for p, rs in ranges.items() for a, b in rs))
+        nachricht = prompt_patch(advtext, sections_for(srcdir, files, ranges), template)
         for versuch in (1, 2):
             if abbruch and abbruch():
                 raise Abbruch()
             text = ai.frage(SYSTEM_PATCH, nachricht, anbieter)
             d = extract_diff(text)
             if d is None:
-                raise Fehler("Die KI sieht mit dem vorliegenden Material keinen sicheren Fix: " + text.strip()[:200])
+                raise KeinFix(re.sub(r"^\s*NO_FIX:?\s*", "", text.strip())[:700])
             grund = check_diff(d, srcdir)
             ok, out = (False, grund) if grund else try_patch(srcdir, d)
             if ok:

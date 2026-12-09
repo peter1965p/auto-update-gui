@@ -133,6 +133,13 @@ class Upstream(unittest.TestCase):
         self.assertFalse(repair.advisories("cpio", data, fetch=lambda u: "{}", installed="2.12-1")[0]["newer"])
         self.assertIn("NEWER", repair.advisory_text("cpio", "2.15-3.1", a))
 
+    def test_cve_beschreibung_geht_an_die_ki(self):
+        data = [dict(name="AVG-1", packages=["exim"], status="Vulnerable", affected="4.95-2", fixed=None, issues=["CVE-1"])]
+        def fetch(u):
+            return '{"description": "STARTTLS response injection"}' if u.endswith("CVE-1.json") else "{}"
+        a = repair.advisories("exim", data, fetch=fetch, installed="4.100.3-1.1")
+        self.assertIn("STARTTLS response injection", repair.advisory_text("exim", "4.100.3-1.1", a))
+
     def test_nur_https_wird_geladen(self):
         with self.assertRaises(repair.Fehler):
             repair.fetch_text("http://example.com/x")
@@ -191,6 +198,50 @@ class KiAntworten(unittest.TestCase):
         baum = repair.file_tree(self.d)
         self.assertTrue(any(z.startswith("src/a.c") for z in baum))
         self.assertFalse(any(z.startswith("tests/") for z in baum))
+
+
+class GrosseDateien(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "src").mkdir()
+        self.big = self.d / "src" / "smtp.c"
+        body = "".join(f"static int f{i}(int x)\n{{\n    return x + {i};\n}}\n\n" for i in range(3000))
+        self.big.write_text("#include <stdio.h>\n\nint helper(void);\n\n" + body)
+        self.small = self.d / "src" / "ip.c"
+        self.small.write_text("int g(void)\n{\n    return 1;\n}\n")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
+
+    def test_funktionsliste_ohne_prototypen_und_praeprozessor(self):
+        ol = repair.outline(self.big)
+        self.assertTrue(ol[0].endswith("static int f0(int x)"))
+        self.assertFalse(any("helper" in z or "#include" in z for z in ol))
+
+    def test_bereiche_nur_aus_den_gezeigten_dateien_und_begrenzt(self):
+        txt = ('{"ranges": [{"file": "src/smtp.c", "start": 100, "end": 5000}, {"file": "src/andere.c", "start": 1, "end": 5},'
+               ' {"file": "../x", "start": 1, "end": 2}, {"file": "src/smtp.c", "start": "x", "end": 3}]}')
+        r = repair.parse_ranges(txt, self.d, [self.big])
+        self.assertEqual(list(r), [self.big])
+        (a, b), = r[self.big]
+        self.assertEqual(a, 95)
+        self.assertLessEqual(b - a, repair.MAX_RANGE_LINES + 5)
+
+    def test_benachbarte_bereiche_werden_zusammengefasst(self):
+        txt = '{"ranges": [{"file": "src/smtp.c", "start": 10, "end": 50}, {"file": "src/smtp.c", "start": 52, "end": 90}]}'
+        self.assertEqual(len(repair.parse_ranges(txt, self.d, [self.big])[self.big]), 1)
+
+    def test_abschnitte_klein_ganz_gross_nur_bereiche(self):
+        rs = {self.big: [(5, 8)]}
+        sec = repair.sections_for(self.d, [self.small, self.big], rs)
+        self.assertEqual(sec[0][0], "src/ip.c")
+        self.assertIn("return 1;", sec[0][1])
+        self.assertIn("lines 5-8", sec[1][0])
+        self.assertEqual(len(sec[1][1].splitlines()), 4)
+        sec = repair.sections_for(self.d, [self.big], {})
+        self.assertIn("first part only", sec[0][0])
+        self.assertLessEqual(len(sec[0][1]), repair.MAX_PROMPT_FILE)
+
+    def test_kein_fix_ist_kein_fehler_der_app(self):
+        self.assertTrue(issubclass(repair.KeinFix, repair.Fehler))
 
 
 class Merken(unittest.TestCase):
