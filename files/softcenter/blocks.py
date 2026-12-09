@@ -1,4 +1,4 @@
-"""Bausteine, Fragen und Rechnung des Einrichtungs-Assistenten (ohne Fenster, dadurch prüfbar)."""
+"""Bausteine, Fragen und Rechnung des System-Assistenten (ohne Fenster, dadurch prüfbar)."""
 from dataclasses import dataclass, field
 
 GRUND_RAM = 4.0   # Desktop mit Browser

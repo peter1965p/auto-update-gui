@@ -110,7 +110,7 @@ class MainWindow(QWidget):
         self._add_item("Systemübersicht", ("overview", ""))
         self._add_item("Desktop-Berater", ("advisor", ""))
         self._add_section("Einrichten")
-        self._add_item("Assistent", ("assistant", ""))
+        self._add_item("System-Assistent", ("assistant", ""))
         self._add_item("Von Windows kommend", ("windows", ""))
         self._add_item("Docker", ("docker", ""))
         self._add_section("Entdecken")
@@ -234,7 +234,7 @@ class MainWindow(QWidget):
             self.maint.refresh()
             self.stack.setCurrentIndex(PAGE_MAINT)
         elif kind == "assistant":
-            self.header.set("✦", "Einrichtungs-Assistent", "Ankreuzen, Fragen beantworten, Rechner prüfen – dann installieren")
+            self.header.set("✦", "System-Assistent", "Gaming, Entwicklung, Server, Proxmox & Co. ankreuzen, Rechner prüfen – dann einrichten")
             self.stack.setCurrentIndex(PAGE_ASSIST)
         elif kind == "windows":
             self.header.set("⊞", "Von Windows kommend", "Was du kennst – und was du hier dafür nimmst")

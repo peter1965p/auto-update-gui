@@ -1,4 +1,4 @@
-"""Einrichtungs-Assistent: Bausteine ankreuzen, Fragen beantworten, Rechner prüfen, dann erst installieren."""
+"""System-Assistent: Bausteine ankreuzen, Fragen beantworten, Rechner prüfen, dann erst installieren."""
 import os
 import shutil
 

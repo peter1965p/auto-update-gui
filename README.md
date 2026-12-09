@@ -25,13 +25,13 @@ Qt6-Oberfläche, getestet auf CachyOS. Bei allem siehst du, was gerade passiert.
 | **Updates** | Zeitplan per systemd-Timer, auch nachts ohne Login. Optional Btrfs-Snapshot vorher, dann `pacman -Syu` und AUR. Ablaufanzeige in Echtzeit, Sicherheitsprüfung mit `arch-audit`. |
 | **Software** | Suche in Repo, AUR und Flathub, kuratierte Sammlungen, Installieren und sicheres Entfernen im eingebetteten Terminal. |
 | **System** | Systemübersicht, Desktop-Berater, Wartung (verwaiste Pakete, Cache, `.pacnew`, Dienste), CPU-Optimierung für CachyOS. |
-| **Einrichten** | Assistent für Gaming, Entwicklung, Heimserver, Büro und Kreativ, Hilfe beim Umstieg von Windows, Docker-Verwaltung und ein vollautomatischer Heimserver mit Proxmox und S3-Speicher. |
+| **Einrichten** | System-Assistent für Gaming, Entwicklung, Heimserver, Büro und Kreativ, Hilfe beim Umstieg von Windows, Docker-Verwaltung und ein vollautomatischer Heimserver mit Proxmox und S3-Speicher. |
 | **Dazu** | Pac-Man als Fortschrittsanzeige 👾, Systray mit Update-Zähler, Hell/Dunkel, Akzentfarbe, Selbst-Update über GitHub-Releases. |
 
 <p align="center">
   <img src="docs/screenshot-software.png" width="440" alt="Software – kuratierte Sammlung">
   &nbsp;
-  <img src="docs/screenshot-assistent.png" width="440" alt="Einrichtungs-Assistent">
+  <img src="docs/screenshot-assistent.png" width="440" alt="System-Assistent">
 </p>
 
 ## Installation
@@ -95,7 +95,7 @@ Optionen: `--tray` (ohne Fenster starten), `--theme=dark|light`.
 
 ### Einrichten
 
-- **Assistent:** Gaming, Entwicklung, Heimserver, Büro und Kreativ frei kombinierbar, mit Rückfragen. Der Rechner wird geprüft (Virtualisierung, Arbeitsspeicher, Platz, Grafik) und alles **gemeinsam** gerechnet: Ampel mit Begründung, dann der sichtbare Befehl im Terminal.
+- **System-Assistent:** Gaming, Entwicklung, Heimserver, Büro und Kreativ frei kombinierbar, mit Rückfragen. Der Rechner wird geprüft (Virtualisierung, Arbeitsspeicher, Platz, Grafik) und alles **gemeinsam** gerechnet: Ampel mit Begründung, dann der sichtbare Befehl im Terminal.
 - **Von Windows kommend:** „Was hatte ich dort, und was nehme ich hier?“ mit Suche und Installieren-Knopf.
 - **Docker:** Einrichtung (installieren, starten, Rechte), Container, Images, Volumes, Netzwerke, Protokolle, Auslastung, Compose und Aufräumen.
 - **Heimserver vollautomatisch:** Proxmox VE wird geladen (Prüfsumme geprüft) und ohne Rückfragen in einer virtuellen Maschine installiert; darin entsteht auf Wunsch ein eigener S3-Speicher ([Garage](https://garagehq.deuxfleurs.fr/)). Du vergibst nur das Passwort in einem Fenster, das jeden Schritt mit Häkchen zeigt, ohne Konsole und mit watschelnden Tux-Pinguinen. Für die Einrichtung selbst sind keine root-Rechte nötig; die Oberfläche ist unter `https://127.0.0.1:8006` erreichbar (auf Wunsch auch im Heimnetz), die S3-Zugangsdaten stehen in `~/.config/visual-death-sysupdate/s3-zugang.txt`.
