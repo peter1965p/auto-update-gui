@@ -5,8 +5,8 @@ Hauptaktion. So sieht es von vorne bis innen gleich aus."""
 import math
 import time
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt, QTimer
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from .common import make_label, repolish, set_state
 
@@ -39,6 +39,7 @@ class Kachel(QFrame):
         lay.addWidget(self.zahl)
         lay.addWidget(self.text)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(94)      # alle Kacheln einer Reihe gleich hoch, auch wenn ein Text umbricht
         self.set(wert, text, tone)
 
     def set(self, wert=None, text=None, tone=None):
@@ -117,3 +118,118 @@ class Schrittleiste(QWidget):
             lay.addWidget(c, 1)
             self.chips[key] = c
 
+
+
+def spendenknopf():
+    """Der Kaffee-Knopf, auf jeder Seite gleich."""
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QDesktopServices
+    from PyQt6.QtWidgets import QPushButton
+    from .common import SPENDEN_URL
+    b = QPushButton("☕  I need a Dollar or Coffee")
+    b.setObjectName("spende")
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setToolTip("Gefällt dir das Tool? Spendier einen Kaffee. Öffnet den Browser.")
+    b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SPENDEN_URL)))
+    b.setVisible(SPENDEN_URL.startswith("https://"))
+    return b
+
+
+class Seite(QWidget):
+    """Gemeinsames Gerüst: eine Reihe Kacheln oben, der Inhalt in der Mitte (scrollt nicht), unten die Fußleiste
+    mit dem Kaffee-Knopf links und den Aktionen rechts (die wichtigste zuletzt, in der Akzentfarbe)."""
+
+    def __init__(self, kacheln=None):
+        super().__init__()
+        self.setObjectName("content")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 6)
+        outer.setSpacing(14)
+        self.kacheln = KachelReihe(kacheln) if kacheln else None
+        if self.kacheln:
+            outer.addWidget(self.kacheln)
+        self.body = QVBoxLayout()
+        self.body.setSpacing(14)
+        outer.addLayout(self.body, 1)
+        self.fuss = QHBoxLayout()
+        self.fuss.setSpacing(8)
+        self.fuss.addWidget(spendenknopf())
+        self.fuss.addStretch()
+        outer.addLayout(self.fuss)
+
+    def aktion(self, text, fn, haupt=False, gefahr=False):
+        """Knopf rechts in der Fußleiste. haupt = Hauptaktion (Akzentfarbe), gefahr = rot."""
+        from PyQt6.QtWidgets import QPushButton
+        b = QPushButton(text)
+        if haupt:
+            b.setObjectName("primary")
+        elif gefahr:
+            b.setObjectName("danger")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(lambda _=False: fn())
+        self.fuss.addWidget(b)
+        return b
+
+
+def chip(text, an=False):
+    """Umschaltbarer Chip als Knopf (QPushButton#chip, checkable)."""
+    from PyQt6.QtWidgets import QPushButton
+    b = QPushButton(text)
+    b.setObjectName("chip")
+    b.setCheckable(True)
+    b.setChecked(an)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    return b
+
+
+class FlowLayout(QLayout):
+    """Ordnet Widgets nebeneinander an und bricht in die nächste Zeile um (für Antwort-Chips)."""
+
+    def __init__(self, abstand=6):
+        super().__init__()
+        self._items = []
+        self._abstand = abstand
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, breite):
+        return self._lege(QRect(0, 0, breite, 0), nur_messen=True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._lege(rect, nur_messen=False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        gr = QSize()
+        for it in self._items:
+            gr = gr.expandedTo(it.minimumSize())
+        return gr
+
+    def _lege(self, rect, nur_messen):
+        x, y, zeile = rect.x(), rect.y(), 0
+        for it in self._items:
+            b = it.sizeHint()
+            if x + b.width() > rect.right() + 1 and zeile:
+                x, y, zeile = rect.x(), y + zeile + self._abstand, 0
+            if not nur_messen:
+                it.setGeometry(QRect(QPoint(x, y), b))
+            x += b.width() + self._abstand
+            zeile = max(zeile, b.height())
+        return y + zeile - rect.y()

@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel
 
 from . import desktops, sysdetect
 from .catalog import PROFILES
+from .cockpit import Seite
 from .common import Card, make_label, repolish, set_state
 
 
@@ -32,6 +33,24 @@ def add_rows(card, rows):
     card.lay.addLayout(grid)
 
 
+def rollliste(card):
+    """Eine scrollende Zeilenliste in der Karte; gibt das Layout für die Zeilen zurück. Zeilen werden nie zusammengequetscht."""
+    sc = QScrollArea()
+    sc.setWidgetResizable(True)
+    sc.setFrameShape(QFrame.Shape.NoFrame)
+    sc.setMinimumHeight(120)
+    sc.setStyleSheet("QScrollArea { background: transparent; }")
+    inner = QWidget()
+    inner.setObjectName("rollListe")
+    inner.setStyleSheet("QWidget#rollListe { background: transparent; }")
+    lay = QVBoxLayout(inner)
+    lay.setContentsMargins(0, 0, 6, 0)
+    lay.setSpacing(4)
+    sc.setWidget(inner)
+    card.lay.addWidget(sc, 1)
+    return lay
+
+
 def hline():
     f = QFrame()
     f.setObjectName("hline")
@@ -57,6 +76,7 @@ class InfoRow(QFrame):
             text.addWidget(make_label(desc, "hint", wrap=True))
         if extra:
             text.addWidget(make_label(extra, "warnText", wrap=True))
+        self.setMinimumHeight(60 if desc else 46)
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 8, 8, 8)
         row.setSpacing(12)
@@ -96,10 +116,29 @@ def fmt_gb(v):
     return "%.0f GB" % v if v >= 10 else "%.1f GB" % v
 
 
-class OverviewPage(ColumnsPage):
+class OverviewPage(Seite):
+    """Systemübersicht im Cockpit: vier Kacheln, drei Spalten (Hardware und System, CPU und Software, Desktops und Sammlungen)."""
+
     def __init__(self, host):
-        super().__init__()
+        super().__init__([("Threads", "–", "accent"), ("Arbeitsspeicher", "–", "info"), ("Platz frei", "–", "ok"),
+                          ("Pakete installiert", "–", "info")])
         self.host = host
+        self.spalten = QHBoxLayout()
+        self.spalten.setSpacing(14)
+        self.body.addLayout(self.spalten, 1)
+        self.aktion("Alle Pakete ansehen", lambda: self.host.go_to(("installed", "")), haupt=True)
+
+    def reset(self):
+        clear_layout(self.spalten)
+
+    def add_column(self, *cards, stretch=1, fuellen=False):
+        col = QVBoxLayout()
+        col.setSpacing(14)
+        for c in cards:
+            col.addWidget(c, 1 if fuellen else 0)
+        if not fuellen:
+            col.addStretch()
+        self.spalten.addLayout(col, stretch)
 
     def _remove_button(self, names, label):
         b = QPushButton("Entfernen")
@@ -134,6 +173,11 @@ class OverviewPage(ColumnsPage):
 
     def show_info(self, info):
         self.reset()
+        self.kacheln[0].set(info["threads"], "Threads · " + (info["cpu"] or "CPU unbekannt")[:34], "accent")
+        self.kacheln[1].set(fmt_gb(info["ram_gb"]), "Arbeitsspeicher", "info")
+        frei = info["disk_free_gb"]
+        self.kacheln[2].set(fmt_gb(frei), "frei von %s" % fmt_gb(info["disk_total_gb"]), "ok" if frei > 20 else "warn")
+        self.kacheln[3].set(f"{info['packages']:,}".replace(",", "."), "Pakete · %s selbst installiert" % info["explicit"], "info")
         gpus = [t for _, t in info["gpus"]] or ["nicht erkannt"]
         kind = "Virtuelle Maschine (%s)" % info["vm"] if info["vm"] else ("Laptop" if info["laptop"] else "Desktop-PC")
 
@@ -152,12 +196,9 @@ class OverviewPage(ColumnsPage):
         soft = Card("Software")
         add_rows(soft, [("Pakete", str(info["packages"])), ("Explizit", str(info["explicit"])),
                         ("Flatpaks", str(info["flatpaks"]))])
-        show_all = QPushButton("Alle installierten Pakete ansehen und entfernen")
-        show_all.setCursor(Qt.CursorShape.PointingHandCursor)
-        show_all.clicked.connect(lambda: self.host.go_to(("installed", "")))
-        soft.lay.addWidget(show_all)
 
         de = Card("Installierte Desktops")
+        de_zeilen = rollliste(de)
         current = (info["current_desktop"] or "").lower()
         found = False
         for d in desktops.DESKTOPS:
@@ -167,9 +208,10 @@ class OverviewPage(ColumnsPage):
             active = d["id"] in current or d["name"].lower() in current
             have = [p for p in d["pkgs"] if p in info["installed"]]
             right = make_label("aktiv – läuft gerade", "infoRight") if active else self._remove_button(have, d["name"])
-            de.lay.addWidget(InfoRow("✓", "ok", d["name"], d["desc"], right=right))
+            de_zeilen.addWidget(InfoRow("✓", "ok", d["name"], d["desc"], right=right))
         if not found:
-            de.lay.addWidget(make_label("Keine bekannte Desktop-Umgebung gefunden.", "hint"))
+            de_zeilen.addWidget(make_label("Keine bekannte Desktop-Umgebung gefunden.", "hint"))
+        de_zeilen.addStretch()
         if info["sessions"]:
             de.lay.addWidget(hline())
             de.lay.addWidget(make_label("Sessions: " + ", ".join(info["sessions"]), "hint", wrap=True))
@@ -178,6 +220,7 @@ class OverviewPage(ColumnsPage):
         coll = Card("Installierte Sammlungen")
         coll.lay.addWidget(make_label("Welche Auswahlen aus dem Katalog bei dir wirklich installiert sind. Beim Entfernen siehst du "
                                       "vorher eine Vorschau; Pakete, die andere noch brauchen, bleiben geschützt.", "hint", wrap=True))
+        coll_zeilen = rollliste(coll)
         found = []
         for name, pkgs in PROFILES.items():
             have = [p for p in pkgs if p in info["installed"]]
@@ -186,24 +229,27 @@ class OverviewPage(ColumnsPage):
         found.sort(key=lambda t: (-t[0], t[1]))
         for ratio, name, have, pkgs in found[:14]:
             desc = "%d von %d installiert: %s" % (len(have), len(pkgs), ", ".join(have[:8]) + (" …" if len(have) > 8 else ""))
-            coll.lay.addWidget(InfoRow("%d/%d" % (len(have), len(pkgs)) if len(pkgs) < 10 else str(len(have)),
+            coll_zeilen.addWidget(InfoRow("%d/%d" % (len(have), len(pkgs)) if len(pkgs) < 10 else str(len(have)),
                                        "ok" if ratio == 1 else "warn" if ratio >= .5 else "", name, desc,
                                        right=self._remove_button(have, name)))
         if not found:
-            coll.lay.addWidget(make_label("Keine Sammlung aus dem Katalog installiert.", "hint"))
+            coll_zeilen.addWidget(make_label("Keine Sammlung aus dem Katalog installiert.", "hint"))
         elif len(found) > 14:
-            coll.lay.addWidget(make_label("… und %d weitere" % (len(found) - 14), "hint"))
+            coll_zeilen.addWidget(make_label("… und %d weitere" % (len(found) - 14), "hint"))
+        coll_zeilen.addStretch()
 
         cpu_card = self._cpu_card()
-        self.add_column(*([hw, cpu_card, soft, sysp] if cpu_card else [hw, soft, sysp]))
-        self.add_column(de, coll, stretch=2)
+        self.add_column(hw, sysp)
+        self.add_column(*([cpu_card, soft] if cpu_card else [soft]))
+        self.add_column(de, coll, stretch=2, fuellen=True)
 
 
-class AdvisorPage(ColumnsPage):
+class AdvisorPage(Seite):
     install_requested = pyqtSignal(str, str)  # Befehl, Rückfrage
 
     def __init__(self):
-        super().__init__()
+        super().__init__([("Aktueller Desktop", "–", "accent"), ("beste Bewertung", "–", "ok"),
+                          ("Arbeitsspeicher", "–", "info"), ("Desktops installiert", "–", "info")])
         self._info = None
         self.exp = QComboBox()
         self.exp.addItems(desktops.EXPERIENCE)
@@ -215,6 +261,27 @@ class AdvisorPage(ColumnsPage):
             self.style_box.addItem(text)
         for box in (self.exp, self.use, self.style_box):
             box.currentIndexChanged.connect(self.recalc)
+        self.spalten = QHBoxLayout()
+        self.spalten.setSpacing(14)
+        self.body.addLayout(self.spalten, 1)
+        self.beste_btn = self.aktion("Beste Wahl installieren", self.beste, haupt=True)
+        self._beste = None
+
+    def reset(self):
+        clear_layout(self.spalten)
+
+    def add_column(self, *cards, stretch=1, fuellen=False):
+        col = QVBoxLayout()
+        col.setSpacing(14)
+        for c in cards:
+            col.addWidget(c, 1 if fuellen else 0)
+        if not fuellen:
+            col.addStretch()
+        self.spalten.addLayout(col, stretch)
+
+    def beste(self):
+        if self._beste:
+            self.install_requested.emit(*self._beste)
 
     def show_info(self, info):
         self._info = info
@@ -245,14 +312,19 @@ class AdvisorPage(ColumnsPage):
         style = desktops.STYLE[self.style_box.currentIndex()][1]
         ranking = desktops.recommend(info, self.exp.currentText(), self.use.currentText(), style)
         result = Card("Empfehlung")
+        zeilen = rollliste(result)
+        self._beste = None
         for i, (d, score, reasons, warnings) in enumerate(ranking):
             installed = d["id"] in info["installed_desktops"]
             btn = QPushButton("✓ Installiert" if installed else "Installieren")
             btn.setEnabled(not installed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            cmd = desktops.install_command(d, info["installed_dms"])
             if i == 0 and not installed:
                 btn.setObjectName("primary")
-            cmd = desktops.install_command(d, info["installed_dms"])
+            if not installed and self._beste is None:
+                self._beste = (cmd, "%s installieren?\n\n%s" % (d["name"], cmd))
+                self.beste_btn.setText("%s installieren" % d["name"])
             btn.clicked.connect(lambda _=False, c=cmd, n=d["name"]:
                                 self.install_requested.emit(c, "%s installieren?\n\n%s" % (n, c)))
             state = "ok" if score >= 70 else "warn" if score >= 45 else ""
@@ -260,9 +332,19 @@ class AdvisorPage(ColumnsPage):
             desc = d["desc"] + ("\n+ " + ", ".join(reasons) if reasons else "")
             row = InfoRow(str(score), state, title, desc,
                           extra=("! " + ", ".join(warnings)) if warnings else None, right=btn)
-            result.lay.addWidget(row)
+            zeilen.addWidget(row)
             if i < len(ranking) - 1:
-                result.lay.addWidget(hline())
+                zeilen.addWidget(hline())
+        self.beste_btn.setEnabled(self._beste is not None)
+        if self._beste is None:
+            self.beste_btn.setText("Alle Desktops installiert")
+
+        n_inst = len(info["installed_desktops"])
+        self.kacheln[0].set((info["current_desktop"] or "?").split(":")[-1][:12], "aktueller Desktop · Session %s" % info["session"], "accent")
+        self.kacheln[1].set(ranking[0][1] if ranking else "–", "beste Bewertung: %s" % (ranking[0][0]["name"] if ranking else "–"), "ok")
+        self.kacheln[2].set(fmt_gb(info["ram_gb"]), "RAM · %s Threads" % info["threads"], "info")
+        self.kacheln[3].set("%d / %d" % (n_inst, len(desktops.DESKTOPS)), "Desktops installiert", "info")
 
         self.add_column(profile, machine)
-        self.add_column(result, stretch=3)
+        zeilen.addStretch()
+        self.add_column(result, stretch=3, fuellen=True)

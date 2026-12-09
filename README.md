@@ -25,7 +25,8 @@ Qt6-Oberfläche, getestet auf CachyOS. Bei allem siehst du, was gerade passiert.
 | **Updates** | Zeitplan per systemd-Timer, auch nachts ohne Login. Optional Btrfs-Snapshot vorher, dann `pacman -Syu` und AUR. Ablaufanzeige in Echtzeit, Sicherheitsprüfung mit `arch-audit`. |
 | **Software** | Suche in Repo, AUR und Flathub, kuratierte Sammlungen, Installieren und sicheres Entfernen im eingebetteten Terminal. |
 | **System** | Systemübersicht, Desktop-Berater, Wartung (verwaiste Pakete, Cache, `.pacnew`, Dienste), CPU-Optimierung für CachyOS. |
-| **Einrichten** | System-Assistent für Gaming, Entwicklung, Heimserver, Büro und Kreativ, Hilfe beim Umstieg von Windows, Docker-Verwaltung und ein vollautomatischer Heimserver mit Proxmox und S3-Speicher. |
+| **Einrichten** | System-Assistent für Gaming, Entwicklung, Heimserver, Büro und Kreativ, Hilfe beim Umstieg von Windows, Docker-Verwaltung mit Docker-Hub-Suche und ein vollautomatischer Heimserver mit Proxmox und S3-Speicher. |
+| **Betrieb** | Server-Cockpit für laufende Proxmox-Server: Knoten, Container und VMs im Blick, mit Status-Punkt, der bei Problemen auf Gelb und Rot springt. |
 | **Dazu** | Pac-Man als Fortschrittsanzeige 👾, Systray mit Update-Zähler, Hell/Dunkel, Akzentfarbe, Selbst-Update über GitHub-Releases. |
 
 <p align="center">
@@ -98,7 +99,15 @@ Optionen: `--tray` (ohne Fenster starten), `--theme=dark|light`.
 - **System-Assistent:** Gaming, Entwicklung, Heimserver, Büro und Kreativ frei kombinierbar, mit Rückfragen. Der Rechner wird geprüft (Virtualisierung, Arbeitsspeicher, Platz, Grafik) und alles **gemeinsam** gerechnet: Ampel mit Begründung, dann der sichtbare Befehl im Terminal.
 - **Von Windows kommend:** „Was hatte ich dort, und was nehme ich hier?“ mit Suche und Installieren-Knopf.
 - **Docker:** Einrichtung (installieren, starten, Rechte), Container, Images, Volumes, Netzwerke, Protokolle, Auslastung, Compose und Aufräumen.
+- **Docker Hub:** Reiter „✦ Docker Hub“: Suche auf hub.docker.com (dorthin geht nur der Suchbegriff), Treffer mit „Installieren“ einrichten (Name, Port, Ordner, Neustart-Verhalten). Bekannte Images bringen sinnvolle Vorgaben und ein zufälliges Passwort mit. Du siehst die Compose-Datei vor dem Start; sie landet in `~/docker/<name>/compose.yaml` (nur für dich lesbar) und läuft im sichtbaren Terminal.
 - **Heimserver vollautomatisch:** Proxmox VE wird geladen (Prüfsumme geprüft) und ohne Rückfragen in einer virtuellen Maschine installiert; darin entsteht auf Wunsch ein eigener S3-Speicher ([Garage](https://garagehq.deuxfleurs.fr/)). Du vergibst nur das Passwort in einem Fenster, das jeden Schritt mit Häkchen zeigt, ohne Konsole und mit watschelnden Tux-Pinguinen. Für die Einrichtung selbst sind keine root-Rechte nötig; die Oberfläche ist unter `https://127.0.0.1:8006` erreichbar (auf Wunsch auch im Heimnetz), die S3-Zugangsdaten stehen in `~/.config/visual-death-sysupdate/s3-zugang.txt`.
+
+### Betrieb: Server-Cockpit
+
+Sobald ein Proxmox-Server verbunden ist und geantwortet hat, erscheint in der Seitenleiste der Bereich „Betrieb“. Das Cockpit zeigt Knoten, CPU, Arbeitsspeicher, Platte sowie alle Container und VMs. Der Punkt oben pulsiert grün bei „SYSTEM IDLE“, springt auf Gelb (ab 85 %) und Rot (ab 95 % oder wenn der Server nicht antwortet). Namen führen direkt zur Instanz in der Proxmox-Oberfläche; Start, Neustart und Stopp gibt es nur nach Rückfrage.
+
+- Zugang per **API-Token** (nie das Passwort), das Geheimnis liegt im Schlüsselbund. Für „nur ansehen“ reicht die Rolle `PVEAuditor`.
+- Das Zertifikat wird beim Verbinden mit Fingerabdruck angezeigt und nach deiner Bestätigung gemerkt; ändert es sich, wird die Verbindung abgelehnt.
 
 ### Und sonst
 
@@ -112,8 +121,9 @@ Optionen: `--tray` (ohne Fenster starten), `--theme=dark|light`.
 | Pfad | Zweck |
 |---|---|
 | `files/auto-update-gui` | Startskript (findet das Paket) |
-| `files/softcenter/` | Python-Paket: `window` (Seitenleiste, Terminal), `updates`, `software`, `maintenance`, `pages` (System), `backend`, `catalog`, `desktops`, `pacbar`, `common` (Theme, Einstellungen) |
-| `files/softcenter/{assistant,blocks,windows,docker_page,dockercli}.py` | Assistent, Windows-Übersetzer, Docker-Verwaltung |
+| `files/softcenter/` | Python-Paket: `window` (Seitenleiste, Terminal), `updates`, `software`, `maintenance`, `pages` (System), `cockpit` (gemeinsame Bausteine: Kacheln, Schritte, Fußleiste), `backend`, `catalog`, `desktops`, `pacbar`, `common` (Theme, Einstellungen) |
+| `files/softcenter/{assistant,blocks,windows,docker_page,dockercli,dockerhub}.py` | Assistent, Windows-Übersetzer, Docker-Verwaltung und Docker-Hub-Suche |
+| `files/softcenter/{server_page,proxmox}.py` | Server-Cockpit und Proxmox-Anbindung (API-Token, Fingerabdruck) |
 | `files/softcenter/{serversetup,serverdialog,tuxbar}.py` | Heimserver: Proxmox-VM und S3-Speicher einrichten, Fenster und Fortschrittsbalken |
 | `files/auto-update-run` | vom systemd-Service ausgeführt: Snapshot, `pacman -Syu`, AUR |
 | `files/auto-update-apply` | schreibt Konfiguration und Timer (via `pkexec`) |

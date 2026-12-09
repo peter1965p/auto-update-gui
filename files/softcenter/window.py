@@ -13,6 +13,7 @@ from .catalog import CURATED, GROUPS
 from .common import app_icon, apply_theme, cfg, make_label, set_state, theme
 from .assistant import AssistantPage
 from .docker_page import DockerPage
+from .server_page import ServerPage, gesehen
 from .maintenance import MaintenancePage
 from .pages import AdvisorPage, OverviewPage
 from .software import SoftwarePage
@@ -21,7 +22,7 @@ from .updates import UpdatesPage
 from .windows import WindowsPage
 
 APP_NAME = "Visual Death SysUpdate"
-PAGE_UPDATES, PAGE_SOFTWARE, PAGE_MAINT, PAGE_OVERVIEW, PAGE_ADVISOR, PAGE_ASSIST, PAGE_WINDOWS, PAGE_DOCKER = range(8)
+PAGE_UPDATES, PAGE_SOFTWARE, PAGE_MAINT, PAGE_OVERVIEW, PAGE_ADVISOR, PAGE_ASSIST, PAGE_WINDOWS, PAGE_DOCKER, PAGE_SERVER = range(9)
 
 
 class PageHeader(QWidget):
@@ -92,7 +93,7 @@ class MainWindow(QWidget):
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.resize(1320, 820)
-        self.setMinimumSize(860, 560)
+        self.setMinimumSize(1180, 700)
         self._sysinfo = None
         self._upd_header = ("", "", "off")
         self._build_ui()
@@ -133,13 +134,9 @@ class MainWindow(QWidget):
         self._add_item("System-Assistent", ("assistant", ""))
         self._add_item("Von Windows kommend", ("windows", ""))
         self._add_item("Docker", ("docker", ""))
+        self.server_abschnitt = None
         self._add_section("Entdecken")
-        for g in GROUPS:
-            self._add_item(g, ("group", g))
-        for top, subs in CURATED.items():
-            self._add_section(top)
-            for s in subs:
-                self._add_item(s, ("profile", "%s › %s" % (top, s)))
+        self._add_item("Software & Pakete", ("group", "Alle Kategorien"))
         self.nav.currentItemChanged.connect(self.on_nav_changed)
 
         settings_btn = QPushButton("⚙  Einstellungen")
@@ -171,8 +168,10 @@ class MainWindow(QWidget):
         self.assist = AssistantPage(self)
         self.windows = WindowsPage(self)
         self.docker = DockerPage(self)
+        self.server = ServerPage(self)
+        self.server.zustand_geaendert.connect(self.server_zustand)
         for page in (self.updates, self.software, self.maint, self.overview, self.advisor, self.assist, self.windows,
-                     self.docker):
+                     self.docker, self.server):
             self.stack.addWidget(page)
         self.updates.header_changed.connect(self.on_updates_header)
         self.updates.badge_changed.connect(self.on_badge)
@@ -188,6 +187,41 @@ class MainWindow(QWidget):
         root.setSpacing(0)
         root.addWidget(sidebar)
         root.addWidget(content, 1)
+        self.server_menue()
+
+    def server_menue(self):
+        """Das Server-Cockpit gibt es nur, wenn ein Server wirklich geantwortet hat."""
+        da = self.server_abschnitt is not None
+        if gesehen() and not da:
+            zeile = next(i for i in range(self.nav.count()) if self.nav.item(i).text() == "ENTDECKEN")
+            kopf = QListWidgetItem("BETRIEB")
+            kopf.setFlags(Qt.ItemFlag.NoItemFlags)
+            f = kopf.font()
+            f.setPointSize(8)
+            f.setBold(True)
+            kopf.setFont(f)
+            kopf.setSizeHint(QSize(0, 34))
+            eintrag = QListWidgetItem("Server-Cockpit")
+            eintrag.setData(Qt.ItemDataRole.UserRole, ("server", ""))
+            eintrag.setSizeHint(QSize(0, 36))
+            self.nav.insertItem(zeile, kopf)
+            self.nav.insertItem(zeile + 1, eintrag)
+            self.server_abschnitt = (kopf, eintrag)
+        elif not gesehen() and da:
+            if self.nav.currentItem() is self.server_abschnitt[1]:
+                self.nav.setCurrentItem(self.nav_updates)
+            for it in self.server_abschnitt:
+                self.nav.takeItem(self.nav.row(it))
+            self.server_abschnitt = None
+
+    def server_verbunden(self, _name):
+        self.server_menue()
+
+    def server_zustand(self, text, zustand, _laufen, _alle):
+        if self.stack.currentIndex() == PAGE_SERVER:
+            self.header.set("▦", "Server-Cockpit", "Proxmox: Knoten, Container und VMs im Blick", text, zustand)
+        if self.server_abschnitt:
+            self.server_abschnitt[1].setText("Server-Cockpit" + (" ●" if zustand in ("warn", "err") else ""))
 
     def _add_section(self, text):
         it = QListWidgetItem(text.upper())
@@ -250,8 +284,8 @@ class MainWindow(QWidget):
             self.stack.setCurrentIndex(PAGE_UPDATES)
             self.show_updates_header()
         elif kind == "maintenance":
-            self.header.set("✚", "Wartung", "Aufräumen und Nacharbeiten nach Updates")
             self.maint.refresh()
+            self.header.set("✚", "Wartung", "Aufräumen und Nacharbeiten nach Updates", *self.maint.hinweis)
             self.stack.setCurrentIndex(PAGE_MAINT)
         elif kind == "assistant":
             self.header.set("✦", "System-Assistent", "Gaming, Entwicklung, Server, Proxmox & Co. ankreuzen, Rechner prüfen – dann einrichten")
@@ -260,19 +294,31 @@ class MainWindow(QWidget):
             self.header.set("⊞", "Von Windows kommend", "Was du kennst – und was du hier dafür nimmst")
             self.stack.setCurrentIndex(PAGE_WINDOWS)
         elif kind == "docker":
-            self.header.set("🐳", "Docker", "Container, Images, Volumes, Netzwerke und Compose")
+            self.header.set("🐳", "Docker", "Container, Images, Volumes, Netzwerke, Compose und Docker Hub", *self.docker.hinweis)
             self.docker.laden()
             self.stack.setCurrentIndex(PAGE_DOCKER)
+        elif kind == "server":
+            self.header.set("▦", "Server-Cockpit", "Proxmox: Knoten, Container und VMs im Blick", *self.server.hinweis)
+            self.stack.setCurrentIndex(PAGE_SERVER)
         elif kind in ("overview", "advisor"):
             self.show_system_page(kind)
         else:
-            icons = {"group": "▦", "profile": "★", "installed": "✓"}
-            subtitle = {"group": "Pakete aus Repo und AUR durchsuchen",
-                        "profile": "Kuratierte Auswahl – einzeln oder komplett installieren",
-                        "installed": "Alle Pakete auf diesem System"}[kind]
-            self.header.set(icons[kind], name or "Installierte Pakete", subtitle)
-            self.stack.setCurrentIndex(PAGE_SOFTWARE)
-            self.software.show_view(kind, name)
+            self.open_software(kind, name)
+
+    def open_software(self, kind, name):
+        """Software-Seite in einer Ansicht öffnen: Kategorie (group), Sammlung (profile) oder Installiert (installed)."""
+        icons = {"group": "▦", "profile": "★", "installed": "✓"}
+        subtitle = {"group": "Suchen, ankreuzen, gemeinsam installieren – aus Repo, AUR und Flathub",
+                    "profile": "Kuratierte Auswahl – einzeln oder komplett installieren",
+                    "installed": "Alle Pakete auf diesem System"}[kind]
+        titel = "Software & Pakete" if (kind == "group" and name == "Alle Kategorien") else (name or "Installierte Pakete")
+        self.header.set(icons[kind], titel, subtitle)
+        self.stack.setCurrentIndex(PAGE_SOFTWARE)
+        self.software.show_view(kind, name)
+
+    def docker_hinweis(self):
+        if self.stack.currentIndex() == PAGE_DOCKER:
+            self.header.set("🐳", "Docker", "Container, Images, Volumes, Netzwerke, Compose und Docker Hub", *self.docker.hinweis)
 
     def on_updates_header(self, subtitle, pill, state):
         self._upd_header = (subtitle, pill, state)

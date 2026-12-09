@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "5.3.4"
+VERSION = "6.0.0"
 SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
@@ -146,6 +146,15 @@ def make_qss(t):
     QLabel#kachelZahl[tone="err"]    {{ color: {t['err']}; }}
     QLabel#kachelZahl[tone="info"]   {{ color: #3daee9; }}
     QLabel#kachelText {{ color: {t['muted']}; font-size: 12px; background: transparent; }}
+    QFrame#bauKachel {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 12px; }}
+    QFrame#bauKachel:hover {{ border: 1px solid {t['muted']}; }}
+    QFrame#bauKachel[an="true"] {{ border: 1px solid {t['accent']}; background: {t['hover']}; }}
+    QLabel#lampe {{ border-radius: 23px; font-size: 22px; font-weight: 800; color: #1a1c22; background: {t['border']}; }}
+    QLabel#lampe[stufe="gut"]   {{ background: {t['ok']}; }}
+    QLabel#lampe[stufe="knapp"] {{ background: {t['warn']}; }}
+    QLabel#lampe[stufe="nein"]  {{ background: {t['err']}; color: white; }}
+    QLabel#ampelTitel {{ font-size: 18px; font-weight: 700; background: transparent; }}
+    QLabel#befehl {{ background: {t['sidebar']}; border: 1px solid {t['border']}; border-radius: 10px; padding: 10px 12px; font-family: monospace; font-size: 12px; color: {t['ok']}; }}
     QFrame#schritt {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 12px; }}
     QFrame#schritt[state="active"] {{ border: 1px solid {t['accent']}; }}
     QFrame#schritt[state="failed"] {{ border: 1px solid {t['err']}; }}

@@ -1481,8 +1481,8 @@ class UpdatesPage(QWidget):
             k[1].set(len(self.audit), f"Sicherheitslücken · {hoch} hoch · {sev.get('medium', 0)} mittel", "err" if hoch else "warn")
         else:
             k[1].set(0 if hasattr(self, "audit_ok_seen") else "–", "Sicherheitslücken", "ok" if hasattr(self, "audit_ok_seen") else None)
-        k[2].set(len(self.audit_closed) + len(self.audit_ready), "geprüft und sicher" +
-                 (": " + ", ".join(sorted(a["name"] for a in self.audit_closed)[:3]) if self.audit_closed else ""), "ok")
+        namen = sorted(c["item"]["name"] for c in self.audit_closed)
+        k[2].set(len(self.audit_closed), "geprüft und sicher" + (": " + ", ".join(namen[:3]) if namen else ""), "ok")
         txt = self.st_next.text()
         if self.saved and not self.saved[0]: k[3].set("aus", "nächster Lauf · Automatik ist aus", None)
         elif getattr(self, "next_run", None): k[3].set(self.next_run.toString("dd.MM. HH:mm"), "nächster Lauf · " + self.schedule_text(self.saved).lower() if self.saved else "nächster Lauf", "info")
