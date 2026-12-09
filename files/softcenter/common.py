@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "5.2.1"
+VERSION = "5.2.2"
 SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"

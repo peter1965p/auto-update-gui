@@ -79,11 +79,11 @@ class Eignung(unittest.TestCase):
         return dict(item=dict(name=name, fix=fix))
 
     def test_systembausteine_sind_ausgeschlossen(self):
-        for n in ("pam", "systemd", "openssl", "libxml2", "coreutils", "perl", "linux-lts", "nvidia-utils"):
+        for n in ("pam", "systemd", "openssl", "coreutils", "openssl", "glibc", "linux-lts", "nvidia-utils"):
             self.assertFalse(repair.eligible(self.a(n))[0], n)
 
     def test_harmlose_pakete_sind_erlaubt(self):
-        for n in ("exim", "nginx", "wget", "cpio", "postgresql", "openvpn", "libtiff"):
+        for n in ("exim", "nginx", "wget", "cpio", "postgresql", "openvpn", "libtiff", "libxml2", "perl"):
             self.assertTrue(repair.eligible(self.a(n))[0], n)
 
     def test_mit_fix_ist_nichts_zu_reparieren(self):
@@ -242,6 +242,54 @@ class GrosseDateien(unittest.TestCase):
 
     def test_kein_fix_ist_kein_fehler_der_app(self):
         self.assertTrue(issubclass(repair.KeinFix, repair.Fehler))
+
+
+class Geschlossen(unittest.TestCase):
+    ANTWORT = ("ALREADY_FIXED: nach dem TLS-Handshake wird gepuffertes Klartext-Material abgelehnt.\nEvidence (src/smtp.c):\n```\n"
+               "    if (sx->inblock.ptr != sx->inblock.ptrend)\n    {\n    ...\n"
+               "    tls_errstr = US\"synch error before connect\";\n    goto TLS_CONN_FAILED;\n    }\n```\n")
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.f = self.d / "smtp.c"
+        self.f.write_text("x\n  if (sx->inblock.ptr   !=  sx->inblock.ptrend)\n  {\n    log();\n"
+                          "    tls_errstr = US\"synch error before connect\";\n    goto TLS_CONN_FAILED;\n  }\n")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
+
+    def test_beleg_wird_im_quelltext_gefunden_trotz_anderem_leerraum(self):
+        self.assertTrue(repair.verify_evidence(self.ANTWORT, [self.f]))
+
+    def test_erfundener_beleg_zaehlt_nicht(self):
+        falsch = self.ANTWORT.replace("synch error before connect", "alles bestens")
+        self.assertFalse(repair.verify_evidence(falsch, [self.f]))
+
+    def test_ohne_zitat_kein_beleg(self):
+        self.assertFalse(repair.verify_evidence("ALREADY_FIXED: ist schon zu, glaub mir.", [self.f]))
+        self.assertFalse(repair.verify_evidence("ALREADY_FIXED: x\n```\n{\n...\n```", [self.f]))     # nur Kurzzeilen
+
+    def test_already_fixed_und_no_fix_sind_keine_diffs(self):
+        self.assertIsNone(repair.extract_diff(self.ANTWORT))
+        self.assertIsNone(repair.extract_diff("NO_FIX: nicht sichtbar"))
+
+    def test_vermerk_gilt_fuer_version_und_cves(self):
+        it = dict(name="exim", sev="high", fix="", cves=["CVE-1"], type="")
+        neu = dict(name="exim", sev="high", fix="", cves=["CVE-1", "CVE-2"], type="")
+        mitfix = dict(name="exim", sev="high", fix="4.101", cves=["CVE-1"], type="")
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / "c.json"
+            repair.mark_closed("exim", "4.100.3-1.1", ["CVE-1"], "schon zu", "Claude-Abo", "zeile", closed=c)
+            gleich = lambda n: "4.100.3-1.1"
+            o, s = repair.split_closed([it], closed=c, installed=gleich)
+            self.assertEqual((o, [x["item"]["name"] for x in s]), ([], ["exim"]))
+            self.assertEqual(repair.split_closed([it], closed=c, installed=lambda n: "4.100.4-1")[0], [it])   # neue Version: wieder offen
+            self.assertEqual(repair.split_closed([neu], closed=c, installed=gleich)[0], [neu])                 # neue CVE: wieder offen
+            self.assertEqual(repair.split_closed([mitfix], closed=c, installed=gleich)[0], [mitfix])           # mit Fix: normal behandeln
+            repair.unmark_closed("exim", closed=c)
+            self.assertEqual(repair.split_closed([it], closed=c, installed=gleich)[0], [it])
+
+    def test_kein_vermerk_ohne_datei(self):
+        it = dict(name="exim", sev="high", fix="", cves=["CVE-1"], type="")
+        self.assertEqual(repair.split_closed([it], closed="/nicht/da.json", installed=lambda n: "1")[0], [it])
 
 
 class Merken(unittest.TestCase):

@@ -84,7 +84,7 @@ class RepairWorker(QObject):
     log = pyqtSignal(str)
     step = pyqtSignal(str)
     done = pyqtSignal(object)
-    failed = pyqtSignal(str, bool)
+    failed = pyqtSignal(str, object)       # Text, KeinFix oder None
 
     def __init__(self, pkg, anbieter, skip_pgp):
         super().__init__()
@@ -98,13 +98,13 @@ class RepairWorker(QObject):
             res = repair.repair(self.pkg, data, self.log.emit, self.step.emit, self.anbieter, self.skip_pgp, lambda: self.cancel)
             self.done.emit(res)
         except repair.Abbruch:
-            self.failed.emit("Abgebrochen.", False)
+            self.failed.emit("Abgebrochen.", None)
         except repair.KeinFix as e:
-            self.failed.emit(str(e), True)
+            self.failed.emit(str(e), e)
         except (repair.Fehler, ai.KiFehler) as e:
-            self.failed.emit(str(e), False)
+            self.failed.emit(str(e), None)
         except Exception as e:      # nichts darf die App mitreißen
-            self.failed.emit(f"Unerwarteter Fehler: {e}", False)
+            self.failed.emit(f"Unerwarteter Fehler: {e}", None)
 
 
 class RepairDialog(QDialog):
@@ -114,6 +114,7 @@ class RepairDialog(QDialog):
         super().__init__(parent)
         self.host, self.pkg = host, assessment["item"]["name"]
         self.thread = self.worker = self.result = None
+        self.closed_now = False
         self.setObjectName("root")
         self.setWindowTitle(f"{self.pkg} reparieren")
         self.resize(760, 720)
@@ -124,6 +125,11 @@ class RepairDialog(QDialog):
             "mit gleicher Versionsnummer. Du siehst den Diff und das Ergebnis der Tests; installiert wird erst nach deiner Bestätigung, "
             "mit Schnappschuss. Kommt von Arch ein Fix, ersetzt er das selbst gebaute Paket beim normalen Update. "
             "Hinweis: arch-audit vergleicht nur Versionen und meldet das Paket deshalb weiter.", "desc", True))
+        if assessment["needed"]:
+            lay.addWidget(make_label(
+                f"⚠ {assessment['needed']} Paket{'e' if assessment['needed'] != 1 else ''} brauchen „{self.pkg}“. Ein fehlerhafter Fix kann sie "
+                "beeinträchtigen. Deshalb: Diff genau lesen, und die App legt vor der Installation einen Snapper-Schnappschuss an, wenn "
+                "Snapper da ist.", "warnText", True))
         c = Card("KI")
         lay.addWidget(c)
         row = QHBoxLayout()
@@ -233,18 +239,24 @@ class RepairDialog(QDialog):
         self.start_b.setEnabled(True)
         self.combo.setEnabled(True)
 
-    def on_failed(self, msg, nofix=False):
+    def on_failed(self, msg, kf=None):
         self.stop_thread()
-        if nofix:
-            self.step_label.setText("Die KI sieht hier nichts zu reparieren – nichts gebaut, nichts geändert. Ihre Begründung: " + msg
-                                    + "\n\nHeißt meist: Die Meldung ist veraltet, die Lücke ist in deiner Version schon zu. "
-                                    "Mit „Nochmal fragen“ kannst du es erneut versuchen.")
+        if kf is not None and kf.behoben:
+            repair.mark_closed(self.pkg, kf.version, kf.cves, msg, kf.ki, kf.evidence)
+            self.closed_now = True
+            self.step_label.setText("✓ Die Lücke ist in deiner Version schon geschlossen. Die KI hat es im Quelltext belegt und die App hat "
+                                    "nachgeprüft, dass die zitierten Zeilen wirklich dort stehen. Das Paket steht ab jetzt als „bereits "
+                                    "geschlossen“ da, nicht mehr als Lücke (bis eine neue Version oder neue Meldung kommt).\n\nBegründung: " + msg)
+            self.start_b.setText("Nochmal fragen")
+        elif kf is not None:
+            self.step_label.setText("Die KI sieht hier nichts zu reparieren und kann auch nicht belegen, dass es schon behoben ist – "
+                                    "nichts gebaut, nichts geändert. Ihre Begründung: " + msg + "\n\nMit „Nochmal fragen“ kannst du es erneut versuchen.")
             self.start_b.setText("Nochmal fragen")
         else:
             self.step_label.setText("Nicht geschafft: " + msg)
             self.start_b.setText("Erneut versuchen")
-        self.logbox.appendPlainText("\n" + ("KI: " if nofix else "Fehler: ") + msg)
-        self.skip_row.setVisible("Signatur" in msg)
+            self.skip_row.setVisible("Signatur" in msg)
+        self.logbox.appendPlainText("\n" + ("KI: " if kf is not None else "Fehler: ") + msg)
 
     def on_done(self, res):
         self.stop_thread()

@@ -155,7 +155,7 @@ def assess(item):
     if item["fix"]:
         a["note"] = "Für dieses Paket gibt es ein Update. Es wird mit „Sicherheits-Updates installieren“ eingespielt."
     elif protected or needed:
-        a["note"] = ("Systembaustein: %d Paket%s brauchen es – es kann nicht entfernt werden. Hier hilft nur das Warten auf einen Fix."
+        a["note"] = ("Systembaustein: %d Paket%s brauchen es – es kann nicht entfernt werden."
                      % (needed, "e" if needed != 1 else "")) if needed else "Systemkritisch und geschützt – nicht entfernbar."
     elif live:
         exp = ("von außen erreichbar auf Port %s" % ", ".join(map(str, ext))) if ext else \
@@ -281,6 +281,11 @@ class DetailDialog(QDialog):
         if info["optional"]:
             c.lay.addWidget(make_label("Optional genutzt von %d weiteren Paketen." % len(info["optional"]), "hint", True))
         c.lay.addWidget(make_label(a["note"], "detail", True))
+        self.repairable = not it["fix"] and repair.eligible(a)[0]
+        if not it["fix"]:
+            c.lay.addWidget(make_label("Statt auf einen Fix zu warten, kann eine KI den Fehler im Quelltext beheben (Knopf „Mit KI beheben“)."
+                                       if self.repairable else "Dieser Baustein hängt an Anmeldung, Start oder der Paketverwaltung. "
+                                       "Er wird nicht automatisch repariert; hier hilft das Warten auf den Fix von Arch.", "hint", True))
 
         a["services"] = a["services"] or pkg_services(it["name"])
         if a["services"]:
@@ -308,9 +313,15 @@ class DetailDialog(QDialog):
         lay.addLayout(row)
         row.addStretch()
         b = QPushButton("Schließen")
-        b.setObjectName("primary")
         b.clicked.connect(self.accept)
         row.addWidget(b)
+        if self.repairable:
+            rb = QPushButton("Mit KI beheben …")
+            rb.setObjectName("primary")
+            rb.clicked.connect(lambda: (self.accept(), QTimer.singleShot(0, lambda: parent.repair(a))))
+            row.addWidget(rb)
+        else:
+            b.setObjectName("primary")
         self._fetch()
 
     def _fetch(self):
@@ -418,9 +429,9 @@ class FixPlanDialog(QDialog):
 class SecurityDialog(QDialog):
     """Übersicht aller Pakete mit bekannten Lücken; von hier geht es zu den Details und zum Beheben."""
 
-    def __init__(self, page, items):
+    def __init__(self, page, items, closed=None):
         super().__init__(page)
-        self.page, self.items = page, items
+        self.page, self.items, self.closed = page, items, closed or []
         self.setObjectName("root")
         self.setWindowTitle("Sicherheit")
         self.resize(760, 700)
@@ -455,6 +466,25 @@ class SecurityDialog(QDialog):
             b.clicked.connect(lambda _=False, x=a: DetailDialog(self, x, page.host).exec())
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
             c.lay.addLayout(row)
+        if self.closed:
+            c = Card("Laut KI-Prüfung bereits geschlossen")
+            lay.addWidget(c)
+            c.lay.addWidget(make_label("arch-audit meldet diese Pakete weiter, weil es nur Versionen vergleicht. Die KI hat im Quelltext "
+                                       "belegt, dass die Lücke dort schon zu ist; die App hat den Beleg nachgeprüft. Gilt nur für die "
+                                       "gemerkte Version.", "desc", True))
+            for e in self.closed:
+                it, info = e["item"], e["info"]
+                row = QHBoxLayout()
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                col.addWidget(make_label("✓ %s  ·  %s" % (it["name"], info["version"]), "rowTitle"))
+                col.addWidget(make_label("%s, geprüft am %s (%s). %s" % (", ".join(it["cves"][:3]), info["date"], info["ki"] or "KI",
+                                                                       info["reason"].split("Evidence")[0].strip()[:300]), "desc", True))
+                row.addLayout(col, 1)
+                ub = QPushButton("Wieder als offen führen")
+                ub.clicked.connect(lambda _=False, n=it["name"]: self.reopen(n))
+                row.addWidget(ub, 0, Qt.AlignmentFlag.AlignVCenter)
+                c.lay.addLayout(row)
         row = QHBoxLayout()
         lay.addLayout(row)
         row.addStretch()
@@ -468,7 +498,20 @@ class SecurityDialog(QDialog):
 
     def repair(self, a):
         from .repair_ui import RepairDialog      # erst hier: repair_ui importiert dieses Modul
-        RepairDialog(self, a, self.page.host).exec()
+        dlg = RepairDialog(self, a, self.page.host)
+        dlg.exec()
+        if dlg.closed_now:
+            self.refresh_page()
+
+    def reopen(self, name):
+        repair.unmark_closed(name)
+        self.refresh_page()
+
+    def refresh_page(self):
+        """Die Liste ist nach einer Änderung veraltet: Übersicht schließen und die Prüfung neu starten."""
+        self.accept()
+        if hasattr(self.page, "check_updates"):
+            QTimer.singleShot(0, lambda: self.page.check_updates(True))
 
     def fix(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # prüft das Entfernen (wenige Sekunden)

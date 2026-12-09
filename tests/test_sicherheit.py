@@ -36,6 +36,15 @@ class AuditText(unittest.TestCase):
         self.assertNotIn("nichts tun", updates.audit_text(ITEMS))
         self.assertIn("Details & Beheben", updates.audit_text(ITEMS))
 
+    def test_geschlossene_stehen_nicht_mehr_als_luecke_da(self):
+        shut = [dict(item=item("exim", "high"), info={})]
+        t = updates.audit_text([], closed=shut)
+        self.assertIn("keine offenen Lücken", t)
+        self.assertIn("laut KI-Prüfung schon geschlossen: exim", t)
+        t = updates.audit_text([item("nginx")], closed=shut)
+        self.assertIn("1 Paket mit bekannten Lücken", t)
+        self.assertNotIn("exim ·", t)
+
     def test_aufklappen_nur_wenn_es_mehr_gibt(self):
         self.assertTrue(updates.audit_collapsible(ITEMS))
         self.assertFalse(updates.audit_collapsible(ITEMS[:3]))

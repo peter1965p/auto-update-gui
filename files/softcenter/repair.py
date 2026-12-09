@@ -33,9 +33,9 @@ CVE_URL = "https://security.archlinux.org/%s.json"      # je CVE mit Kurzbeschre
 
 # Anmelde- und Systembausteine: In der ersten Fassung wird hier nicht repariert. Geht ein Patch schief, startet der Rechner
 # nicht mehr oder man kommt nicht mehr hinein. (Geschützte Pakete des Backends gehören ebenfalls dazu.)
-EXCLUDE = {"pam", "systemd", "systemd-libs", "openssl", "libxml2", "coreutils", "glibc", "perl", "python", "sudo", "shadow",
+EXCLUDE = {"pam", "systemd", "systemd-libs", "openssl", "coreutils", "glibc", "python", "sudo", "shadow",
            "util-linux", "util-linux-libs", "gnutls", "openssh", "bash", "zlib", "xz", "gcc-libs", "linux", "linux-lts", "grub",
-           "pacman", "libgcrypt", "libgpg-error", "gnupg", "dbus", "polkit", "mesa", "krb5", "curl", "libcap", "sqlite"}
+           "pacman", "libgcrypt", "libgpg-error", "gnupg", "dbus", "polkit", "mesa", "krb5", "curl", "libcap"}
 # Nur Verweise auf Quellcode-Verwaltungen großer Anbieter werden geladen (als Vorlage oder zum direkten Anwenden)
 COMMIT_URL = re.compile(r"^https://(github\.com|gitlab\.com|gitlab\.gnome\.org|gitlab\.freedesktop\.org|codeberg\.org|salsa\.debian\.org)"
                         r"/[\w.\-]+(/[\w.\-]+)+/(-/)?commit/[0-9a-f]{7,40}$")
@@ -61,7 +61,12 @@ class Fehler(Exception):
 
 
 class KeinFix(Fehler):
-    """Die KI sieht nichts zu reparieren (z. B. Meldung veraltet) oder kann es mit dem gezeigten Material nicht sicher: kein Fehler der App."""
+    """Die KI sieht nichts zu reparieren: Entweder ist die Lücke im Code schon geschlossen (behoben=True, nur wenn der Beleg im
+    Quelltext nachgeprüft wurde) oder sie kann es mit dem gezeigten Material nicht sicher. Kein Fehler der App."""
+
+    def __init__(self, text, behoben=False, evidence="", cves=(), version="", ki=""):
+        super().__init__(text)
+        self.behoben, self.evidence, self.cves, self.version, self.ki = behoben, evidence, list(cves), version, ki
 
 
 # ---------------------------------------------------------------- Eignung
@@ -254,15 +259,17 @@ SYSTEM_SELECT = ("You are a security engineer. Given an Arch Linux security advi
                  "name the files that most likely contain the vulnerable code. Answer with JSON only: "
                  '{"files": ["relative/path", ...]} with at most 6 paths copied exactly from the list.')
 SYSTEM_PATCH = ("You are a careful security engineer fixing a vulnerability in an open-source package. You get the advisory, "
-                "optionally an upstream fix as a template, and the full text of the relevant source files. Write the smallest possible "
-                "fix as a unified diff that applies with `patch -p1` from the source root (paths like a/src/file.c and b/src/file.c). "
-                "Copy context lines exactly from the files shown. Do not touch build files, tests or unrelated code. If you cannot "
-                "fix it with the material shown, answer exactly: NO_FIX followed by one sentence why. Output only the diff in one "
-                "```diff block, no explanation. Important: the advisory may be stale. If the installed version is newer than the last affected "
-                "one and the code shown already contains the fix, or the described flaw does not exist in it, answer exactly NO_FIX "
-                "followed by one sentence saying so AND an evidence line quoting the exact code lines (with file name) that already contain the "
-                "fix. If the flaw is still present in the code shown, you must fix it in the current code: the result is a rebuilt, patched "
-                "current version. Never invent a flaw to have something to fix.")
+                "optionally an upstream fix as a template, and the source files or excerpts. Three possible answers:\n"
+                "1. The flaw is present in the code shown: write the smallest possible fix as a unified diff that applies with `patch -p1` "
+                "from the source root (paths like a/src/file.c and b/src/file.c). Copy context lines exactly from the files shown. Do not "
+                "touch build files, tests or unrelated code. Output only the diff in one ```diff block, no explanation. You must fix a flaw "
+                "that is present; the result is a rebuilt, patched current version.\n"
+                "2. The code shown already contains the fix, or the described flaw does not exist in it (the advisory may be stale, "
+                "especially when the installed version is newer than the last affected one): answer ALREADY_FIXED: one sentence why, then "
+                "'Evidence:' and a ``` block quoting VERBATIM the code lines that already contain the fix (you may use ... between "
+                "lines). The app checks that these lines really exist in the source.\n"
+                "3. The relevant code is not in the material shown, so you can neither fix nor confirm: answer NO_FIX: one sentence why.\n"
+                "Never invent a flaw to have something to fix, and never claim a fix you cannot quote.")
 
 
 def advisory_text(pkg, version, advs):
@@ -293,7 +300,7 @@ def parse_files(text, srcdir):
 
 def extract_diff(text):
     """Der Diff aus der KI-Antwort (im ```diff-Block oder roh). None bei NO_FIX oder wenn keiner da ist."""
-    if re.match(r"\s*NO_FIX", text):
+    if re.match(r"\s*(NO_FIX|ALREADY_FIXED)", text):
         return None
     m = re.search(r"```(?:diff|patch)?\s*\n(.*?)```", text, re.S)
     diff = m.group(1) if m else text
@@ -301,6 +308,33 @@ def extract_diff(text):
     if i < 0 or "+++ " not in diff:
         return None
     return diff[i:].rstrip() + "\n"
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def evidence_lines(text):
+    """Die zitierten Codezeilen aus der Antwort ALREADY_FIXED (im ```-Block, ohne '...' und ohne Kurzzeilen wie '{')."""
+    m = re.search(r"```[\w+-]*\s*\n(.*?)```", text, re.S)
+    if not m:
+        return []
+    res = []
+    for l in m.group(1).splitlines():
+        l = l.strip()
+        if l and l.strip(".… ") and len(_norm(l)) >= 12:
+            res.append(_norm(l))
+    return res
+
+
+def verify_evidence(text, files):
+    """True, wenn mindestens eine Zeile zitiert ist und alle zitierten Zeilen (ohne Leerraum-Unterschiede) im Quelltext der gewählten
+    Dateien stehen. So muss man der KI das „schon behoben“ nicht glauben."""
+    lines = evidence_lines(text)
+    if not lines:
+        return False
+    hay = _norm(" ".join(Path(p).read_text(errors="replace") for p in files))
+    return all(l in hay for l in lines)
 
 
 def check_diff(diff, srcdir):
@@ -460,6 +494,50 @@ def mark(pkg, version, source, ki, pkgfile, marker=None):
     marker.write_text(json.dumps(data, indent=1))
 
 
+CLOSED = Path.home() / ".local" / "share" / "visual-death-sysupdate" / "geschlossen.json"
+
+
+def _load(path):
+    try:
+        d = json.loads(Path(path).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_closed(pkg, version, cves, reason, ki, evidence, closed=None):
+    """Merkt sich: Die KI hat belegt, dass die Meldung(en) zu diesem Paket in dieser Version schon geschlossen sind."""
+    path = Path(closed or CLOSED)
+    data = _load(path)
+    data[pkg] = dict(version=version, cves=sorted(set(cves)), date=datetime.now().strftime("%Y-%m-%d"), reason=reason[:600],
+                     ki=ki, evidence=evidence[:1500])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+
+
+def unmark_closed(pkg, closed=None):
+    path = Path(closed or CLOSED)
+    data = _load(path)
+    if data.pop(pkg, None) is not None:
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+
+
+def split_closed(items, closed=None, installed=None):
+    """Teilt die Liste von arch-audit in (offene, geschlossene). Als geschlossen gilt ein Paket nur, wenn dieselbe Version installiert
+    ist und alle seine CVEs vom Beleg abgedeckt sind. Eine neue Version oder eine neue CVE macht es wieder offen.
+    Rückgabe der geschlossenen: [{item, info}]."""
+    data = _load(closed or CLOSED)
+    installed = installed or installed_version
+    open_, shut = [], []
+    for it in items:
+        e = data.get(it["name"])
+        if e and not it["fix"] and set(it["cves"]) <= set(e.get("cves", [])) and e.get("version") == installed(it["name"]):
+            shut.append(dict(item=it, info=e))
+        else:
+            open_.append(it)
+    return open_, shut
+
+
 def marked(pkg, marker=None):
     """Angaben zu einem selbst gepatchten Paket, sonst None. Nur gültig, solange dieselbe Version installiert ist."""
     try:
@@ -525,27 +603,51 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
         step("KI schreibt den Fix")
         template = templates[0] if templates else ""
         big = [p for p in files if p.stat().st_size > BIG_FILE]
-        ranges = {}
-        if big:
-            step("KI wählt die Stellen in großen Dateien")
-            ol = "\n\n".join(f"=== {p.relative_to(srcdir.resolve())} ===\n" + "\n".join(outline(p)) for p in big)
-            ranges = parse_ranges(ai.frage(SYSTEM_RANGES, advisory_text_header(advtext) + "\n\n" + ol, anbieter), srcdir, big)
-            log("Stellen: " + "; ".join(f"{p.name} {a}-{b}" for p, rs in ranges.items() for a, b in rs))
-        nachricht = prompt_patch(advtext, sections_for(srcdir, files, ranges), template)
-        for versuch in (1, 2):
-            if abbruch and abbruch():
-                raise Abbruch()
-            text = ai.frage(SYSTEM_PATCH, nachricht, anbieter)
-            d = extract_diff(text)
-            if d is None:
-                raise KeinFix(re.sub(r"^\s*NO_FIX:?\s*", "", text.strip())[:700])
-            grund = check_diff(d, srcdir)
-            ok, out = (False, grund) if grund else try_patch(srcdir, d)
-            if ok:
-                diff, source = d, "KI-Patch"
+        cves = [c for a in advs for c in a["issues"]]
+        gezeigt, hinweis = {}, ""            # schon gezeigte Bereiche je Datei und die Begründung der KI aus der Runde davor
+        for runde in (1, 2):                 # Runde 2 nur, wenn die KI in Runde 1 die Stelle nicht im gezeigten Material hatte
+            ranges = {}
+            if big:
+                step("KI wählt die Stellen in großen Dateien" + (" (zweite Runde)" if runde == 2 else ""))
+                ol = "\n\n".join(f"=== {p.relative_to(srcdir.resolve())} ===\n" + "\n".join(outline(p)) for p in big)
+                frage = advisory_text_header(advtext) + "\n\n" + ol
+                if runde == 2:
+                    frage += ("\n\nYour first selection did not contain the relevant code. You said: " + hinweis[:500] + "\nThese ranges were "
+                              "already shown, do NOT pick them again: " + "; ".join(f"{p.relative_to(srcdir.resolve())} {a}-{b}" for p, rs in gezeigt.items() for a, b in rs)
+                              + "\nPick different functions.")
+                ranges = parse_ranges(ai.frage(SYSTEM_RANGES, frage, anbieter), srcdir, big)
+                for p, rs in ranges.items():
+                    gezeigt.setdefault(p, []).extend(rs)
+                log("Stellen: " + "; ".join(f"{p.name} {a}-{b}" for p, rs in ranges.items() for a, b in rs))
+            nachricht = prompt_patch(advtext, sections_for(srcdir, files, ranges), template)
+            fehlt = False
+            for versuch in (1, 2):
+                if abbruch and abbruch():
+                    raise Abbruch()
+                text = ai.frage(SYSTEM_PATCH, nachricht, anbieter)
+                d = extract_diff(text)
+                if d is None:
+                    if re.match(r"\s*ALREADY_FIXED", text):
+                        reason = re.sub(r"^\s*ALREADY_FIXED:?\s*", "", text.strip())
+                        belegt = verify_evidence(text, files)
+                        if not belegt:
+                            reason += "\n\n(Der Beleg der KI ließ sich im Quelltext nicht wiederfinden, deshalb gilt die Lücke nicht als geschlossen.)"
+                        raise KeinFix(reason[:900], behoben=belegt, evidence="\n".join(evidence_lines(text)), cves=cves, version=version, ki=ki)
+                    hinweis = re.sub(r"^\s*NO_FIX:?\s*", "", text.strip())
+                    if runde == 1 and big:
+                        log("Die KI hatte die Stelle nicht im Material: " + hinweis[:200])
+                        fehlt = True
+                        break
+                    raise KeinFix(hinweis[:700], cves=cves, version=version, ki=ki)
+                grund = check_diff(d, srcdir)
+                ok, out = (False, grund) if grund else try_patch(srcdir, d)
+                if ok:
+                    diff, source = d, "KI-Patch"
+                    break
+                log(f"Patch nicht brauchbar (Versuch {versuch}): {out[:300]}")
+                nachricht += f"\n\nYour previous diff failed:\n{out[:1500]}\nFix the diff (exact context lines, correct paths) and answer again."
+            if diff is not None or not fehlt:
                 break
-            log(f"Patch nicht brauchbar (Versuch {versuch}): {out[:300]}")
-            nachricht += f"\n\nYour previous diff failed:\n{out[:1500]}\nFix the diff (exact context lines, correct paths) and answer again."
         if diff is None:
             raise Fehler("Die KI konnte keinen anwendbaren Patch liefern.")
     step("Patch anwenden")

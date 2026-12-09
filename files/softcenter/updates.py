@@ -17,7 +17,7 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
-from . import activity, buildinfo, reboot
+from . import activity, buildinfo, reboot, repair
 from .trayanim import TrayAnimation
 from .security import SecurityDialog, pkg_info as sec_info, role as sec_role
 
@@ -143,8 +143,12 @@ def parse_audit(out):
 
 AUDIT_SHORT = 3     # so viele Pakete zeigt die Karte zugeklappt (mit Fix: 5)
 
-def audit_text(items, roles=None, expanded=False):
-    """Text der Sicherheitszeile. Zugeklappt die schwersten Pakete, aufgeklappt alle."""
+def audit_text(items, roles=None, expanded=False, closed=None):
+    """Text der Sicherheitszeile. Zugeklappt die schwersten Pakete, aufgeklappt alle. closed: laut KI-Prüfung schon geschlossene Pakete."""
+    if closed:
+        names = ", ".join(c["item"]["name"] for c in closed[:6]) + (" …" if len(closed) > 6 else "")
+        tail = f"\n   ✓ {len(closed)} {'Paket' if len(closed) == 1 else 'Pakete'} laut KI-Prüfung schon geschlossen: {names}"
+        return audit_text(items, roles, expanded).replace("✓ keine bekannten Lücken", "✓ keine offenen Lücken") + tail
     if not items: return "Sicherheit (arch-audit): ✓ keine bekannten Lücken"
     fixable = [a for a in items if a["fix"]]
     n = len(items); open_ = n - len(fixable)
@@ -682,7 +686,7 @@ class UpdatesPage(QWidget):
         self.card_upd = c = Card("Verfügbare Updates")
         self.repolabel = make_label("System (pacman): nicht geprüft", wrap=True)
         self.aurlabel = make_label("AUR: nicht geprüft", wrap=True)
-        self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []
+        self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []; self.audit_closed = []
         self.audit_expanded = False; self.audit_roles = {}
         self.auditmore = QPushButton(); self.auditmore.setObjectName("flat"); self.auditmore.setVisible(False)
         self.auditmore.setCursor(Qt.CursorShape.PointingHandCursor); self.auditmore.clicked.connect(self.toggle_audit)
@@ -1325,13 +1329,13 @@ class UpdatesPage(QWidget):
 
     def open_security(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # die Bewertung fragt pacman und systemd ab
-        try: dlg = SecurityDialog(self, self.audit)
+        try: dlg = SecurityDialog(self, self.audit, self.audit_closed)
         finally: QApplication.restoreOverrideCursor()
         dlg.exec()
 
     def show_audit(self):
         """Setzt Text und „Alle anzeigen“-Knopf der Sicherheitszeile je nach Zustand."""
-        self.auditlabel.setText(audit_text(self.audit, self.audit_roles, self.audit_expanded))
+        self.auditlabel.setText(audit_text(self.audit, self.audit_roles, self.audit_expanded, self.audit_closed))
         more = audit_collapsible(self.audit)
         self.auditmore.setVisible(more)
         self.auditmore.setText("Weniger anzeigen ▴" if self.audit_expanded else f"Alle {len(self.audit)} anzeigen ▾")
@@ -1347,12 +1351,13 @@ class UpdatesPage(QWidget):
         items = parse_audit(out)
         if code not in (0, 1) or (not items and err.strip()):
             self.audit = []; self.secbtn.setEnabled(False); self.auditlabel.setText("Sicherheit (arch-audit): Prüfung fehlgeschlagen – keine Verbindung zu security.archlinux.org?"); return
-        self.audit = items
+        self.audit, self.audit_closed = repair.split_closed(items)      # was die KI belegt als geschlossen kennt, ist keine offene Lücke mehr
+        items = self.audit
         self.audit_roles = {}
         for a in items[:30]:      # kurze Erklärung ("wozu") für die Zeilen der Karte, auch für die aufgeklappten
             info = sec_info(a["name"]); n = len(info["required"])
             self.audit_roles[a["name"]] = sec_role(a["name"], info) + (f" ({n} brauchen es)" if n else "")
-        self.show_audit(); self.secbtn.setEnabled(bool(items))
+        self.show_audit(); self.secbtn.setEnabled(bool(items or self.audit_closed))
 
     def done_check(self, name, code, out, err=""):
         self.procs.pop(name, None)
