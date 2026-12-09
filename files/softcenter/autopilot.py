@@ -74,7 +74,7 @@ def run(items, tracker, log=lambda m: None, abbruch=None, anbieter=None, max_n=M
         version = repair.installed_version(pkg)
         log(f"Autopilot: prüfe {pkg}")
         try:
-            res = run_repair(pkg, tracker, log, lambda s: log("» " + s), anbieter=anbieter, abbruch=abbruch, nice=True)
+            res = run_repair(pkg, tracker, log, lambda s: log("» " + s), anbieter=anbieter, skip_pgp="auto", abbruch=abbruch, nice=True)
             _set(pkg, dict(status="bereit", version=res["version"], pkgfile=str(res["pkgfile"]), diff=res["diff"], source=res["source"],
                            ki=res["ki"]), state)
             sm["bereit"].append(pkg)

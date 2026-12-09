@@ -326,6 +326,60 @@ class Geschlossen(unittest.TestCase):
         self.assertEqual(repair.split_closed([it], closed="/nicht/da.json", installed=lambda n: "1")[0], [it])
 
 
+class Signaturen(unittest.TestCase):
+    def info(self, text):
+        return mock.patch.object(repair.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=text))
+
+    def test_feste_pruefsummen_ausser_bei_signaturdateien_gelten_als_gesichert(self):
+        t = ("pkgbase = x\n\tsource = https://e.org/x.tar.bz2\n\tsource = https://e.org/x.tar.bz2.asc\n\tsource = unit.service\n"
+             "\tsha512sums = aaaa\n\tsha512sums = SKIP\n\tsha512sums = bbbb\n")
+        with self.info(t):
+            self.assertTrue(repair.pinned_sources("."))
+
+    def test_quelle_ohne_pruefsumme_ist_nicht_gesichert(self):
+        t = "\tsource = git+https://e.org/x.git#tag=1.0\n\tsource = x.sig\n\tsha256sums = SKIP\n\tsha256sums = SKIP\n"
+        with self.info(t):
+            self.assertFalse(repair.pinned_sources("."))
+        t = "\tsource = a.tar.gz\n\tsource = b.patch\n\tsha256sums = aaaa\n\tsha256sums = SKIP\n"
+        with self.info(t):
+            self.assertFalse(repair.pinned_sources("."))
+
+    def test_ohne_pruefsummen_oder_bei_fehler_nicht_gesichert(self):
+        with self.info("\tsource = a.tar.gz\n"):
+            self.assertFalse(repair.pinned_sources("."))
+        with mock.patch.object(repair.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
+            self.assertFalse(repair.pinned_sources("."))
+
+    def _extract(self, modus, pinned):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if "--skippgpcheck" in cmd:
+                (Path(kw["cwd"]) / "src" / "x-1").mkdir(parents=True, exist_ok=True)
+                return 0, "ok"
+            return 1, "FEHLER: unbekannter öffentlicher Schlüssel (PGP)"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(repair, "run", fake_run), \
+                mock.patch.object(repair, "pinned_sources", return_value=pinned):
+            try:
+                repair.extract_source(d, lambda m: None, modus)
+                return len(calls), None
+            except repair.Fehler as e:
+                return len(calls), str(e)
+
+    def test_auto_ueberspringt_nur_bei_gesicherten_quellen(self):
+        self.assertEqual(self._extract("auto", True), (2, None))
+        n, fehler = self._extract("auto", False)
+        self.assertEqual(n, 1)
+        self.assertIn("Signatur", fehler)
+
+    def test_ohne_auto_bleibt_die_signaturpruefung_bestehen(self):
+        n, fehler = self._extract(False, True)
+        self.assertEqual(n, 1)
+        self.assertIn("Signatur", fehler)
+        self.assertEqual(self._extract(True, False), (1, None))
+
+
 class Merken(unittest.TestCase):
     def test_marker_gilt_nur_bei_gleicher_version(self):
         with tempfile.TemporaryDirectory() as d:

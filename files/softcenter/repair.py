@@ -221,12 +221,36 @@ def _tail(out, n=4):
     return " | ".join((err or lines)[-n:])[-400:]
 
 
+SIG_EXT = (".sig", ".asc", ".sign")
+
+
+def pinned_sources(pkgdir):
+    """True, wenn jede Quelle außer den Signaturdateien im Paketrezept eine feste Prüfsumme hat (nicht SKIP). Dann bürgt die Prüfsumme,
+    die das Arch-Team nach der Signaturprüfung eingetragen hat, für denselben Quelltext. Bei Git-Quellen o. ä. ohne Prüfsumme: False."""
+    r = subprocess.run(["makepkg", "--printsrcinfo"], cwd=pkgdir, capture_output=True, text=True)
+    if r.returncode != 0:
+        return False
+    src, sums = [], {}
+    for line in r.stdout.splitlines():
+        k, _, v = line.strip().partition(" = ")
+        if k == "source":
+            src.append(v)
+        elif k.endswith("sums") and "_" not in k:
+            sums.setdefault(k, []).append(v)
+    return any(len(vals) == len(src) and all(vals[n] != "SKIP" for n, x in enumerate(src)
+                                             if not x.split("::")[-1].split("?")[0].endswith(SIG_EXT)) for vals in sums.values())
+
+
 def extract_source(pkgdir, log, skip_pgp=False, abbruch=None, nice=False):
-    """`makepkg -od`: Quelltext laden, Prüfsummen prüfen, entpacken. Führt das PKGBUILD (prepare) als dein Benutzer aus."""
-    cmd = ["makepkg", "-od", "--noprogressbar", "--noconfirm"] + (["--skippgpcheck"] if skip_pgp else [])
-    code, out = run(cmd, cwd=pkgdir, log=log, timeout=900, abbruch=abbruch, nice=nice)
+    """`makepkg -od`: Quelltext laden, Prüfsummen prüfen, entpacken. Führt das PKGBUILD (prepare) als dein Benutzer aus.
+    skip_pgp: True überspringt die Signaturprüfung; "auto" nur, wenn der Schlüssel fehlt und alle Quellen feste Prüfsummen haben."""
+    base = ["makepkg", "-od", "--noprogressbar", "--noconfirm"]
+    code, out = run(base + (["--skippgpcheck"] if skip_pgp is True else []), cwd=pkgdir, log=log, timeout=900, abbruch=abbruch, nice=nice)
+    pgp = re.search(r"PGP|öffentlicher Schlüssel|public key", out, re.I)
+    if code != 0 and pgp and skip_pgp == "auto" and pinned_sources(pkgdir):
+        log("Signaturschlüssel fehlt. Alle Quellen haben feste Prüfsummen im Paketrezept von Arch, weiter ohne Signaturprüfung.")
+        code, out = run(base + ["--skippgpcheck"], cwd=pkgdir, log=log, timeout=900, abbruch=abbruch, nice=nice)
     if code != 0:
-        pgp = re.search(r"PGP|öffentlicher Schlüssel|public key", out, re.I)
         raise Fehler(("Die Signatur des Quelltexts ließ sich nicht prüfen (Schlüssel fehlt). Du kannst die Signaturprüfung "
                       "überspringen, die Prüfsummen bleiben aktiv." if pgp else "Quelltext holen gescheitert: " + _tail(out)))
     src = Path(pkgdir) / "src"
