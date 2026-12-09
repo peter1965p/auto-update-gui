@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "5.3.3"
+VERSION = "5.3.4"
 SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
@@ -135,7 +135,7 @@ def make_qss(t):
     QLabel#pill {{ border-radius: 11px; padding: 4px 14px; font-weight: 600; font-size: 12px;
                   background: {t['hover']}; color: {t['muted']}; }}
     QLabel#pill[state="on"]  {{ background: rgba(46,204,113,.18); color: {t['ok']}; }}
-    QLabel#pill[state="run"] {{ background: {t['accent']}; color: white; }}
+    QLabel#pill[state="run"] {{ background: {t['card']}; color: {t['accent']}; border: 1px solid {t['accent']}; }}
     QLabel#pill[state="err"] {{ background: rgba(229,83,75,.18); color: {t['err']}; }}
     QLabel#badge {{ border-radius: 17px; font-weight: 700; font-size: 14px;
                    background: {t['hover']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
