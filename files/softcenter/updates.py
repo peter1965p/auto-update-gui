@@ -3,7 +3,7 @@ import html, json, math, os, re, shutil, subprocess, sys, time
 from collections import Counter
 from datetime import datetime as DT
 from types import SimpleNamespace
-from PyQt6.QtCore import (QUrl, pyqtSlot, QEasingCurve, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QTime,
+from PyQt6.QtCore import (QUrl, pyqtSlot, QEasingCurve, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QThread, QTime,
     QTimer, QVariantAnimation, pyqtSignal)
 from PyQt6.QtGui import QDesktopServices, QAction, QColor, QFont, QIcon, QFontMetrics, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout,
@@ -17,7 +17,8 @@ from . import common
 from .common import *
 from .sysdetect import *
 from .pacbar import PacBar
-from . import activity, buildinfo, reboot, repair
+from . import activity, autopilot, buildinfo, reboot, repair
+from .repair_ui import AutopilotWorker
 from .trayanim import TrayAnimation
 from .security import SecurityDialog, pkg_info as sec_info, role as sec_role
 
@@ -143,12 +144,19 @@ def parse_audit(out):
 
 AUDIT_SHORT = 3     # so viele Pakete zeigt die Karte zugeklappt (mit Fix: 5)
 
-def audit_text(items, roles=None, expanded=False, closed=None):
-    """Text der Sicherheitszeile. Zugeklappt die schwersten Pakete, aufgeklappt alle. closed: laut KI-Prüfung schon geschlossene Pakete."""
-    if closed:
-        names = ", ".join(c["item"]["name"] for c in closed[:6]) + (" …" if len(closed) > 6 else "")
-        tail = f"\n   ✓ {len(closed)} {'Paket' if len(closed) == 1 else 'Pakete'} laut KI-Prüfung schon geschlossen: {names}"
-        return audit_text(items, roles, expanded).replace("✓ keine bekannten Lücken", "✓ keine offenen Lücken") + tail
+def closed_text(closed):
+    """Grüne Zeile: Pakete, die die KI als sicher belegt hat (leer, wenn es keine gibt)."""
+    if not closed: return ""
+    names = ", ".join(c["item"]["name"] for c in closed[:6]) + (" …" if len(closed) > 6 else "")
+    return f"✓ {len(closed)} {'Paket' if len(closed) == 1 else 'Pakete'} geprüft und sicher (laut KI-Prüfung, vom Quelltext belegt): {names}"
+
+def ready_text(ready):
+    """Zeile für gebaute Fixes, die auf die Freigabe warten (leer, wenn es keine gibt)."""
+    if not ready: return ""
+    return f"🛠 {len(ready)} Fix{'es' if len(ready) != 1 else ''} gebaut und getestet, wartet auf deine Freigabe: " + ", ".join(list(ready)[:6])
+
+def audit_text(items, roles=None, expanded=False):
+    """Text der Sicherheitszeile. Zugeklappt die schwersten Pakete, aufgeklappt alle."""
     if not items: return "Sicherheit (arch-audit): ✓ keine bekannten Lücken"
     fixable = [a for a in items if a["fix"]]
     n = len(items); open_ = n - len(fixable)
@@ -516,6 +524,7 @@ class SettingsDialog(QDialog):
         c.lay.addWidget(separator())
         for key, default, title, desc in (
                 ("audit", True, "Auf Sicherheitslücken prüfen", "Gleicht installierte Pakete mit der Arch-Sicherheitsdatenbank ab (arch-audit, braucht Internet)."),
+                ("autopilot", False, "Sicherheits-Autopilot", "Prüft Pakete mit Lücken im Hintergrund mit einer KI (höchstens 2 Pakete alle 12 Stunden, mit niedriger Priorität): Belegt Geschlossenes, baut Fixes vor. Installiert wird nur nach deiner Freigabe. Nutzt dein KI-Kontingent."),
                 ("notify", True, "Benachrichtigungen anzeigen", "Hinweis im Systray bei neuen Updates und nach einem Lauf."),
                 ("selfcheck", True, "Nach neuen Tool-Versionen suchen", "Fragt alle 12 Stunden GitHub nach einem neuen Release dieses Tools.")):
             r = OptionRow(title, desc); r.toggle.setChecked(flag(key, default))
@@ -686,11 +695,12 @@ class UpdatesPage(QWidget):
         self.card_upd = c = Card("Verfügbare Updates")
         self.repolabel = make_label("System (pacman): nicht geprüft", wrap=True)
         self.aurlabel = make_label("AUR: nicht geprüft", wrap=True)
-        self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []; self.audit_closed = []
+        self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []; self.audit_closed = []; self.audit_ready = {}; self.ap_thread = None
         self.audit_expanded = False; self.audit_roles = {}
         self.auditmore = QPushButton(); self.auditmore.setObjectName("flat"); self.auditmore.setVisible(False)
         self.auditmore.setCursor(Qt.CursorShape.PointingHandCursor); self.auditmore.clicked.connect(self.toggle_audit)
-        c.lay.addWidget(self.repolabel); c.lay.addWidget(self.aurlabel); c.lay.addWidget(self.auditlabel)
+        self.auditok = make_label("", wrap=True); self.auditok.setStyleSheet(f"color: {theme['ok']};"); self.auditok.setVisible(False)
+        c.lay.addWidget(self.repolabel); c.lay.addWidget(self.aurlabel); c.lay.addWidget(self.auditlabel); c.lay.addWidget(self.auditok)
         c.lay.addWidget(self.auditmore, 0, Qt.AlignmentFlag.AlignLeft)
         arow = QHBoxLayout(); c.lay.addLayout(arow)
         self.checkbtn = QPushButton("Jetzt prüfen"); self.checkbtn.clicked.connect(self.check_updates); arow.addWidget(self.checkbtn)
@@ -820,6 +830,8 @@ class UpdatesPage(QWidget):
         # Tray-Icon sofort entfernen, Timer/Prozesse stoppen, notfalls hart beenden
         self.tray.setVisible(False)
         for t in (self.timer, self.checker, self.vchecker, self.spinner): t.stop()
+        if self.ap_thread:        # Hintergrundlauf sauber beenden (bricht laufende Bauten ab)
+            self.ap_worker.cancel = True; self.ap_thread.quit(); self.ap_thread.wait(8000)
         for p in list(self.procs.values()) + [self.selfproc, self.aurproc if hasattr(self, "aurproc") else None]:
             if p: p.kill(); p.waitForFinished(500)
         self.app.quit()
@@ -1329,16 +1341,40 @@ class UpdatesPage(QWidget):
 
     def open_security(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # die Bewertung fragt pacman und systemd ab
-        try: dlg = SecurityDialog(self, self.audit, self.audit_closed)
+        try: dlg = SecurityDialog(self, self.audit, self.audit_closed, self.audit_ready)
         finally: QApplication.restoreOverrideCursor()
         dlg.exec()
 
     def show_audit(self):
         """Setzt Text und „Alle anzeigen“-Knopf der Sicherheitszeile je nach Zustand."""
-        self.auditlabel.setText(audit_text(self.audit, self.audit_roles, self.audit_expanded, self.audit_closed))
+        text = audit_text(self.audit, self.audit_roles, self.audit_expanded)
+        if self.audit_closed and not self.audit: text = text.replace("✓ keine bekannten Lücken", "✓ keine offenen Lücken")
+        if self.audit_ready: text += "\n" + ready_text(self.audit_ready)
+        self.auditlabel.setText(text)
+        self.auditok.setText(closed_text(self.audit_closed)); self.auditok.setVisible(bool(self.audit_closed))
         more = audit_collapsible(self.audit)
         self.auditmore.setVisible(more)
         self.auditmore.setText("Weniger anzeigen ▴" if self.audit_expanded else f"Alle {len(self.audit)} anzeigen ▾")
+
+    def maybe_autopilot(self):
+        """Startet höchstens alle 12 Stunden einen Lauf des Sicherheits-Autopiloten, wenn er eingeschaltet ist und der Rechner ruhig ist."""
+        if not flag("autopilot", False) or self.ap_thread or getattr(self, "was_active", False) or not self.audit: return
+        if time.time() - float(cfg.value("autopilot_last", 0) or 0) < 12 * 3600: return
+        if not autopilot.candidates(self.audit): return
+        cfg.setValue("autopilot_last", time.time())
+        self.ap_thread = QThread(self)
+        self.ap_worker = AutopilotWorker(list(self.audit))
+        self.ap_worker.moveToThread(self.ap_thread)
+        self.ap_thread.started.connect(self.ap_worker.run)
+        self.ap_worker.done.connect(self.done_autopilot)
+        self.ap_thread.start()
+
+    def done_autopilot(self, sm):
+        if self.ap_thread: self.ap_thread.quit(); self.ap_thread.wait(3000); self.ap_thread = None
+        text = autopilot.summary_text(sm)
+        if text and flag("notify", True):
+            self.notify("Sicherheits-Autopilot", text + ". Klick zum Öffnen.", QSystemTrayIcon.MessageIcon.Information)
+        if sm["geschlossen"] or sm["bereit"]: self.check_updates(True)     # Liste neu aufbauen: Geschlossenes verschwindet, Bereites erscheint
 
     def toggle_audit(self):
         self.audit_expanded = not self.audit_expanded
@@ -1351,13 +1387,15 @@ class UpdatesPage(QWidget):
         items = parse_audit(out)
         if code not in (0, 1) or (not items and err.strip()):
             self.audit = []; self.secbtn.setEnabled(False); self.auditlabel.setText("Sicherheit (arch-audit): Prüfung fehlgeschlagen – keine Verbindung zu security.archlinux.org?"); return
-        self.audit, self.audit_closed = repair.split_closed(items)      # was die KI belegt als geschlossen kennt, ist keine offene Lücke mehr
+        self.audit, self.audit_closed = repair.split_closed(items)
+        self.audit_ready = autopilot.ready()      # was die KI belegt als geschlossen kennt, ist keine offene Lücke mehr
         items = self.audit
         self.audit_roles = {}
         for a in items[:30]:      # kurze Erklärung ("wozu") für die Zeilen der Karte, auch für die aufgeklappten
             info = sec_info(a["name"]); n = len(info["required"])
             self.audit_roles[a["name"]] = sec_role(a["name"], info) + (f" ({n} brauchen es)" if n else "")
         self.show_audit(); self.secbtn.setEnabled(bool(items or self.audit_closed))
+        self.maybe_autopilot()
 
     def done_check(self, name, code, out, err=""):
         self.procs.pop(name, None)

@@ -1,10 +1,12 @@
 """Oberfläche der Reparatur: KI wählen oder einrichten, Ablauf mit Protokoll, Diff zur Freigabe, Installation im Terminal."""
 import json
 
+from pathlib import Path
+
 from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton
 
-from . import ai, repair
+from . import ai, autopilot, repair
 from .common import Card, OptionRow, make_label
 from .security import TRACKER_URL, TrackerWorker, _scroll_body
 
@@ -80,6 +82,23 @@ class AiSetupDialog(QDialog):
             self.msg.setText(str(e))
 
 
+class AutopilotWorker(QObject):
+    """Ein Lauf des Sicherheits-Autopiloten im Hintergrund (siehe autopilot.py)."""
+    done = pyqtSignal(object)
+
+    def __init__(self, items):
+        super().__init__()
+        self.items, self.cancel = items, False
+
+    def run(self):
+        try:
+            data = TrackerWorker.cache or json.loads(repair.fetch_text(TRACKER_URL, limit=8_000_000, timeout=30))
+            sm = autopilot.run(self.items, data, abbruch=lambda: self.cancel)
+        except Exception as e:      # nichts darf die App mitreißen
+            sm = dict(geschlossen=[], bereit=[], unklar=[], fehler=[], keine_ki=False, error=str(e))
+        self.done.emit(sm)
+
+
 class RepairWorker(QObject):
     log = pyqtSignal(str)
     step = pyqtSignal(str)
@@ -110,7 +129,7 @@ class RepairWorker(QObject):
 class RepairDialog(QDialog):
     """Ein Paket reparieren: holt den Quelltext, lässt die KI den Fix schreiben, baut, zeigt den Diff und installiert erst nach Freigabe."""
 
-    def __init__(self, parent, assessment, host):
+    def __init__(self, parent, assessment, host, ready=None):
         super().__init__(parent)
         self.host, self.pkg = host, assessment["item"]["name"]
         self.thread = self.worker = self.result = None
@@ -181,6 +200,10 @@ class RepairDialog(QDialog):
         self.install_b.setVisible(False)
         self.install_b.clicked.connect(self.install)
         row.addWidget(self.install_b)
+        if ready:       # vom Autopiloten gebaut: gleich Diff und Installation zeigen
+            self.logbox.setPlainText(f"Vom Sicherheits-Autopiloten am {ready.get('date', '?')} gebaut.")
+            self.on_done(dict(diff=ready["diff"], pkgfile=Path(ready["pkgfile"]), source=ready["source"], ki=ready["ki"],
+                              version=ready["version"]))
 
     # --- KI
     def fill_ki(self):
@@ -241,12 +264,16 @@ class RepairDialog(QDialog):
 
     def on_failed(self, msg, kf=None):
         self.stop_thread()
-        if kf is not None and kf.behoben:
-            repair.mark_closed(self.pkg, kf.version, kf.cves, msg, kf.ki, kf.evidence)
-            self.closed_now = True
-            self.step_label.setText("✓ Die Lücke ist in deiner Version schon geschlossen. Die KI hat es im Quelltext belegt und die App hat "
-                                    "nachgeprüft, dass die zitierten Zeilen wirklich dort stehen. Das Paket steht ab jetzt als „bereits "
-                                    "geschlossen“ da, nicht mehr als Lücke (bis eine neue Version oder neue Meldung kommt).\n\nBegründung: " + msg)
+        if kf is not None and kf.geschlossen:
+            repair.mark_closed(self.pkg, kf.version, kf.geschlossen, msg, kf.ki, kf.evidence)
+            if kf.behoben:
+                self.closed_now = True
+                self.step_label.setText("✓ Alle Lücken sind in deiner Version schon geschlossen. Die KI hat es je CVE im Quelltext belegt und die App "
+                                        "hat nachgeprüft, dass die zitierten Zeilen wirklich dort stehen. Das Paket steht ab jetzt als „bereits "
+                                        "geschlossen“ da, nicht mehr als Lücke (bis eine neue Version oder neue Meldung kommt).\n\nBegründung: " + msg)
+            else:
+                self.step_label.setText("Teilweise geschlossen: Belegt und vermerkt sind " + ", ".join(kf.geschlossen) + ". Nicht belegt, also weiter "
+                                        "offen: " + ", ".join(kf.offen) + ". Das Paket bleibt deshalb in der Liste.\n\nBegründung: " + msg)
             self.start_b.setText("Nochmal fragen")
         elif kf is not None:
             self.step_label.setText("Die KI sieht hier nichts zu reparieren und kann auch nicht belegen, dass es schon behoben ist – "
@@ -281,7 +308,7 @@ class RepairDialog(QDialog):
             parent.accept()          # der Übersichtsdialog ist modal und würde das Terminal sperren
         QTimer.singleShot(0, lambda: self.host.run_in_terminal(
             cmd, f"Das selbst gebaute Paket {pkg} ({source}) installieren?\n\n{cmd}",
-            danach=lambda: repair.mark(pkg, version, source, ki, f)))
+            danach=lambda: (repair.mark(pkg, version, source, ki, f), autopilot.forget(pkg))))
 
     def reject(self):
         if self.worker and self.thread:

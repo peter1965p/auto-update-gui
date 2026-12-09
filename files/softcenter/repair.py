@@ -61,12 +61,15 @@ class Fehler(Exception):
 
 
 class KeinFix(Fehler):
-    """Die KI sieht nichts zu reparieren: Entweder ist die Lücke im Code schon geschlossen (behoben=True, nur wenn der Beleg im
-    Quelltext nachgeprüft wurde) oder sie kann es mit dem gezeigten Material nicht sicher. Kein Fehler der App."""
+    """Die KI sieht nichts (mehr) zu reparieren. geschlossen: CVEs, bei denen die KI die Lösung im Code belegt hat und die App den
+    Beleg im Quelltext nachgeprüft hat. offen: CVEs ohne solchen Beleg. behoben ist nur wahr, wenn alle CVEs belegt sind."""
 
-    def __init__(self, text, behoben=False, evidence="", cves=(), version="", ki=""):
+    def __init__(self, text, cves=(), version="", ki="", geschlossen=(), evidence=""):
         super().__init__(text)
-        self.behoben, self.evidence, self.cves, self.version, self.ki = behoben, evidence, list(cves), version, ki
+        self.cves, self.version, self.ki, self.evidence = list(cves), version, ki, evidence
+        self.geschlossen = sorted(set(geschlossen))
+        self.offen = sorted(set(self.cves) - set(self.geschlossen))
+        self.behoben = bool(self.geschlossen) and not self.offen
 
 
 # ---------------------------------------------------------------- Eignung
@@ -110,10 +113,12 @@ def fetch_text(url, limit=200_000, timeout=20):
         raise Fehler(f"{url} nicht ladbar: {e}") from None
 
 
-def run(cmd, cwd=None, log=None, timeout=600, env=None, abbruch=None):
+def run(cmd, cwd=None, log=None, timeout=600, env=None, abbruch=None, nice=False):
     """Führt einen Befehl aus (ohne Shell) und gibt (Code, Ausgabe) zurück; Zeilen gehen laufend an log()."""
     e = dict(os.environ)
     e.update(env or {})
+    if nice:          # Hintergrundlauf: den Rechner nicht ausbremsen
+        cmd = ["nice", "-n", "19"] + list(cmd)
     p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=e,
                          stdin=subprocess.DEVNULL, errors="replace")
     out, start = [], time.time()
@@ -216,10 +221,10 @@ def _tail(out, n=4):
     return " | ".join((err or lines)[-n:])[-400:]
 
 
-def extract_source(pkgdir, log, skip_pgp=False, abbruch=None):
+def extract_source(pkgdir, log, skip_pgp=False, abbruch=None, nice=False):
     """`makepkg -od`: Quelltext laden, Prüfsummen prüfen, entpacken. Führt das PKGBUILD (prepare) als dein Benutzer aus."""
     cmd = ["makepkg", "-od", "--noprogressbar", "--noconfirm"] + (["--skippgpcheck"] if skip_pgp else [])
-    code, out = run(cmd, cwd=pkgdir, log=log, timeout=900, abbruch=abbruch)
+    code, out = run(cmd, cwd=pkgdir, log=log, timeout=900, abbruch=abbruch, nice=nice)
     if code != 0:
         pgp = re.search(r"PGP|öffentlicher Schlüssel|public key", out, re.I)
         raise Fehler(("Die Signatur des Quelltexts ließ sich nicht prüfen (Schlüssel fehlt). Du kannst die Signaturprüfung "
@@ -265,9 +270,11 @@ SYSTEM_PATCH = ("You are a careful security engineer fixing a vulnerability in a
                 "touch build files, tests or unrelated code. Output only the diff in one ```diff block, no explanation. You must fix a flaw "
                 "that is present; the result is a rebuilt, patched current version.\n"
                 "2. The code shown already contains the fix, or the described flaw does not exist in it (the advisory may be stale, "
-                "especially when the installed version is newer than the last affected one): answer ALREADY_FIXED: one sentence why, then "
-                "'Evidence:' and a ``` block quoting VERBATIM the code lines that already contain the fix (you may use ... between "
-                "lines). The app checks that these lines really exist in the source.\n"
+                "especially when the installed version is newer than the last affected one): answer ALREADY_FIXED on the first line, then "
+                "for EACH CVE of the advisory a section that starts with 'CVE-XXXX-NNNN:' and one sentence why, followed by a ``` block "
+                "quoting VERBATIM the code lines that fix THAT CVE (you may use ... between lines). The app checks that these lines really "
+                "exist in the source. A CVE you cannot prove from the code shown gets the section 'CVE-XXXX-NNNN: NOT_CONFIRMED: why' "
+                "and no code block; 'probably fixed' is not a proof.\n"
                 "3. The relevant code is not in the material shown, so you can neither fix nor confirm: answer NO_FIX: one sentence why.\n"
                 "Never invent a flaw to have something to fix, and never claim a fix you cannot quote.")
 
@@ -335,6 +342,21 @@ def verify_evidence(text, files):
         return False
     hay = _norm(" ".join(Path(p).read_text(errors="replace") for p in files))
     return all(l in hay for l in lines)
+
+
+def cve_sections(text):
+    """Zerlegt die Antwort ALREADY_FIXED in {CVE: Abschnitt}."""
+    parts = re.split(r"(?m)^[ \t*#-]*(CVE-\d{4}-\d+)\s*:", text)
+    return {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+
+
+def confirmed_cves(text, files, cves):
+    """Die CVEs, deren Abschnitt Codezeilen zitiert, die alle im Quelltext stehen (und nicht NOT_CONFIRMED sind). Ohne CVE-Abschnitte
+    zählt ein einzelner geprüfter Beleg nur, wenn die Meldung genau eine CVE hat."""
+    secs = cve_sections(text)
+    if not secs:
+        return set(cves) if len(set(cves)) == 1 and verify_evidence(text, files) else set()
+    return {c for c, t in secs.items() if c in cves and "NOT_CONFIRMED" not in t and verify_evidence(t, files)}
 
 
 def check_diff(diff, srcdir):
@@ -456,11 +478,11 @@ def advisory_text_header(advtext):
 
 # ---------------------------------------------------------------- Bauen und Freigabe
 
-def build(pkgdir, outdir, log, nocheck=False, abbruch=None):
+def build(pkgdir, outdir, log, nocheck=False, abbruch=None, nice=False):
     """`makepkg -ef`: baut mit dem gepatchten Quelltext (prepare() wird übersprungen). Gibt den Pfad des Pakets zurück."""
     Path(outdir).mkdir(parents=True, exist_ok=True)
     cmd = ["makepkg", "-ef", "--noprogressbar", "--noconfirm"] + (["--nocheck"] if nocheck else [])
-    code, out = run(cmd, cwd=pkgdir, log=log, timeout=3600, env={"PKGDEST": str(outdir)}, abbruch=abbruch)
+    code, out = run(cmd, cwd=pkgdir, log=log, timeout=3600, env={"PKGDEST": str(outdir)}, abbruch=abbruch, nice=nice)
     if code != 0:
         marker = next((m for m in ("Fehlende Abhängigkeiten", "Missing dependencies") if m in out), None)
         miss = re.findall(r"->\s*([a-z0-9@._+-]+)", out.split(marker)[-1]) if marker else []
@@ -509,6 +531,9 @@ def mark_closed(pkg, version, cves, reason, ki, evidence, closed=None):
     """Merkt sich: Die KI hat belegt, dass die Meldung(en) zu diesem Paket in dieser Version schon geschlossen sind."""
     path = Path(closed or CLOSED)
     data = _load(path)
+    alt = data.get(pkg, {})
+    if alt.get("version") == version:        # dieselbe Version: früher belegte CVEs bleiben belegt
+        cves = set(cves) | set(alt.get("cves", []))
     data[pkg] = dict(version=version, cves=sorted(set(cves)), date=datetime.now().strftime("%Y-%m-%d"), reason=reason[:600],
                      ki=ki, evidence=evidence[:1500])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -549,7 +574,7 @@ def marked(pkg, marker=None):
 
 # ---------------------------------------------------------------- Ganzer Ablauf
 
-def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=None, nocheck=False):
+def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=None, nocheck=False, nice=False):
     """Führt Schritt 1 bis 5 aus. Rückgabe: dict(diff, pkgfile, source, ki, version). Wirft Fehler/Abbruch/ai.KiFehler."""
     version = installed_version(pkg)
     if not version:
@@ -560,7 +585,7 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
     step("Paketrezept holen")
     clone_packaging(arch_pkgbase(pkg), version, pkgdir, log, abbruch)
     step("Quelltext holen")
-    srcdir = extract_source(pkgdir, log, skip_pgp, abbruch)
+    srcdir = extract_source(pkgdir, log, skip_pgp, abbruch, nice)
     log(f"Quelltext: {srcdir.name}")
     step("Sicherheitsmeldungen lesen")
     advs = advisories(pkg, tracker_data, installed=version)
@@ -604,6 +629,7 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
         template = templates[0] if templates else ""
         big = [p for p in files if p.stat().st_size > BIG_FILE]
         cves = [c for a in advs for c in a["issues"]]
+        bestaetigt = set()                   # CVEs, die die KI belegt hat und die App im Quelltext wiederfand
         gezeigt, hinweis = {}, ""            # schon gezeigte Bereiche je Datei und die Begründung der KI aus der Runde davor
         for runde in (1, 2):                 # Runde 2 nur, wenn die KI in Runde 1 die Stelle nicht im gezeigten Material hatte
             ranges = {}
@@ -612,7 +638,7 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
                 ol = "\n\n".join(f"=== {p.relative_to(srcdir.resolve())} ===\n" + "\n".join(outline(p)) for p in big)
                 frage = advisory_text_header(advtext) + "\n\n" + ol
                 if runde == 2:
-                    frage += ("\n\nYour first selection did not contain the relevant code. You said: " + hinweis[:500] + "\nThese ranges were "
+                    frage += ("\n\nYour first selection did not contain the code needed for every CVE. " + hinweis[:600] + "\nThese ranges were "
                               "already shown, do NOT pick them again: " + "; ".join(f"{p.relative_to(srcdir.resolve())} {a}-{b}" for p, rs in gezeigt.items() for a, b in rs)
                               + "\nPick different functions.")
                 ranges = parse_ranges(ai.frage(SYSTEM_RANGES, frage, anbieter), srcdir, big)
@@ -628,17 +654,26 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
                 d = extract_diff(text)
                 if d is None:
                     if re.match(r"\s*ALREADY_FIXED", text):
+                        conf = confirmed_cves(text, files, cves)
+                        bestaetigt |= conf
                         reason = re.sub(r"^\s*ALREADY_FIXED:?\s*", "", text.strip())
-                        belegt = verify_evidence(text, files)
-                        if not belegt:
-                            reason += "\n\n(Der Beleg der KI ließ sich im Quelltext nicht wiederfinden, deshalb gilt die Lücke nicht als geschlossen.)"
-                        raise KeinFix(reason[:900], behoben=belegt, evidence="\n".join(evidence_lines(text)), cves=cves, version=version, ki=ki)
+                        offen = sorted(set(cves) - bestaetigt)
+                        if offen and runde == 1 and big:
+                            hinweis = ("Confirmed fixed so far: " + ", ".join(sorted(bestaetigt)) + ". Not confirmed: " + ", ".join(offen)
+                                       + ". You said: " + reason[:300])
+                            log("Belegt: " + (", ".join(sorted(bestaetigt)) or "nichts") + ". Noch offen: " + ", ".join(offen))
+                            fehlt = True
+                            break
+                        if offen:
+                            reason += ("\n\nNicht belegt (bleiben offen): " + ", ".join(offen))
+                        raise KeinFix(reason[:1200], cves=cves, version=version, ki=ki, geschlossen=bestaetigt,
+                                      evidence="\n".join(evidence_lines(text)))
                     hinweis = re.sub(r"^\s*NO_FIX:?\s*", "", text.strip())
                     if runde == 1 and big:
                         log("Die KI hatte die Stelle nicht im Material: " + hinweis[:200])
                         fehlt = True
                         break
-                    raise KeinFix(hinweis[:700], cves=cves, version=version, ki=ki)
+                    raise KeinFix(hinweis[:700], cves=cves, version=version, ki=ki, geschlossen=bestaetigt)
                 grund = check_diff(d, srcdir)
                 ok, out = (False, grund) if grund else try_patch(srcdir, d)
                 if ok:
@@ -655,6 +690,6 @@ def repair(pkg, tracker_data, log, step, anbieter=None, skip_pgp=False, abbruch=
     if not ok:
         raise Fehler("Der Patch ließ sich nicht anwenden: " + out[:300])
     step("Paket bauen und prüfen")
-    pkgfile = build(pkgdir, work / "out", log, nocheck, abbruch)
+    pkgfile = build(pkgdir, work / "out", log, nocheck, abbruch, nice)
     log(f"Paket gebaut: {pkgfile.name}")
     return dict(diff=diff, pkgfile=pkgfile, source=source, ki=ki, version=version, work=work)

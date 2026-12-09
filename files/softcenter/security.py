@@ -17,7 +17,7 @@ from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                              QVBoxLayout, QWidget)
 
-from . import backend, repair
+from . import backend, common, repair
 from .common import Card, OptionRow, make_label, separator, set_state, sh
 
 SEV_DE = {"critical": "kritisch", "high": "hoch", "medium": "mittel", "low": "niedrig"}
@@ -429,9 +429,9 @@ class FixPlanDialog(QDialog):
 class SecurityDialog(QDialog):
     """Übersicht aller Pakete mit bekannten Lücken; von hier geht es zu den Details und zum Beheben."""
 
-    def __init__(self, page, items, closed=None):
+    def __init__(self, page, items, closed=None, ready=None):
         super().__init__(page)
-        self.page, self.items, self.closed = page, items, closed or []
+        self.page, self.items, self.closed, self.ready = page, items, closed or [], ready or {}
         self.setObjectName("root")
         self.setWindowTitle("Sicherheit")
         self.resize(760, 700)
@@ -442,6 +442,23 @@ class SecurityDialog(QDialog):
             ("⚠ %d Paket%s mit verfügbarem Fix – bitte aktualisieren. " % (len(fix), "e" if len(fix) != 1 else "") if fix else "")
             + "%d Pakete haben bekannte Lücken. Wähle ein Paket für Details; „Reparieren“ lässt eine KI den Fehler beheben, „Beheben“ zeigt weitere Maßnahmen." % len(items), "muted", True))
         self.assessments = [assess(i) for i in items]       # fragt pacman und systemd ab (wenige Sekunden)
+        if self.ready:
+            c = Card("Fix bereit zur Freigabe")
+            lay.addWidget(c)
+            c.lay.addWidget(make_label("Der Sicherheits-Autopilot hat diese Fixes gebaut und getestet. Installiert wird erst, wenn du den Diff "
+                                       "gesehen und bestätigt hast.", "desc", True))
+            for name, e in self.ready.items():
+                row = QHBoxLayout()
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                col.addWidget(make_label("🛠 %s  ·  %s" % (name, e["version"]), "rowTitle"))
+                col.addWidget(make_label("%s, gebaut am %s (%s)" % (e["source"], e["date"], e["ki"] or "Upstream"), "desc", True))
+                row.addLayout(col, 1)
+                ob = QPushButton("Diff ansehen und installieren …")
+                ob.setObjectName("primary")
+                ob.clicked.connect(lambda _=False, n=name: self.open_ready(n))
+                row.addWidget(ob, 0, Qt.AlignmentFlag.AlignVCenter)
+                c.lay.addLayout(row)
         c = Card("Betroffene Pakete")
         lay.addWidget(c)
         order = sorted(self.assessments, key=lambda a: (not a["item"]["fix"], ["critical", "high", "medium", "low"].index(a["item"]["sev"])
@@ -467,9 +484,9 @@ class SecurityDialog(QDialog):
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
             c.lay.addLayout(row)
         if self.closed:
-            c = Card("Laut KI-Prüfung bereits geschlossen")
+            c = Card("✓ Geprüft und sicher")
             lay.addWidget(c)
-            c.lay.addWidget(make_label("arch-audit meldet diese Pakete weiter, weil es nur Versionen vergleicht. Die KI hat im Quelltext "
+            c.lay.addWidget(make_label("Laut KI-Prüfung bereits geschlossen. arch-audit meldet diese Pakete weiter, weil es nur Versionen vergleicht. Die KI hat im Quelltext "
                                        "belegt, dass die Lücke dort schon zu ist; die App hat den Beleg nachgeprüft. Gilt nur für die "
                                        "gemerkte Version.", "desc", True))
             for e in self.closed:
@@ -477,7 +494,9 @@ class SecurityDialog(QDialog):
                 row = QHBoxLayout()
                 col = QVBoxLayout()
                 col.setSpacing(2)
-                col.addWidget(make_label("✓ %s  ·  %s" % (it["name"], info["version"]), "rowTitle"))
+                ok = make_label("✓ %s  ·  %s" % (it["name"], info["version"]), "rowTitle")
+                ok.setStyleSheet("color: %s;" % common.theme.get("ok", "#2ecc71"))
+                col.addWidget(ok)
                 col.addWidget(make_label("%s, geprüft am %s (%s). %s" % (", ".join(it["cves"][:3]), info["date"], info["ki"] or "KI",
                                                                        info["reason"].split("Evidence")[0].strip()[:300]), "desc", True))
                 row.addLayout(col, 1)
@@ -502,6 +521,12 @@ class SecurityDialog(QDialog):
         dlg.exec()
         if dlg.closed_now:
             self.refresh_page()
+
+    def open_ready(self, name):
+        from .repair_ui import RepairDialog
+        a = next((x for x in self.assessments if x["item"]["name"] == name), None)
+        if a:
+            RepairDialog(self, a, self.page.host, ready=self.ready[name]).exec()
 
     def reopen(self, name):
         repair.unmark_closed(name)

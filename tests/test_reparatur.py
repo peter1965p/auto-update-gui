@@ -114,7 +114,7 @@ class Upstream(unittest.TestCase):
                           "https://github.com/a/b/commit/abc1234def.patch"])
 
     def test_meldungen_mit_verweisen(self):
-        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", severity="Medium", type="x", affected="2.15-3", issues=["CVE-1"]),
+        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", severity="Medium", type="x", affected="2.15-3", issues=["CVE-2025-1"]),
                 dict(name="AVG-2", packages=["cpio"], status="Fixed"), dict(name="AVG-3", packages=["wget"], status="Vulnerable")]
         a = repair.advisories("cpio", data, fetch=lambda u: '{"references": ["https://x.org/a", 5]}')
         self.assertEqual([x["avg"] for x in a], ["AVG-1"])
@@ -127,16 +127,16 @@ class Upstream(unittest.TestCase):
         self.assertFalse(repair.installed_newer("", "2.13-2"))
 
     def test_meldung_ist_nur_veraltet_ohne_fix_und_mit_neuerer_version(self):
-        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", affected="2.13-2", fixed=None, issues=["CVE-1"])]
+        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", affected="2.13-2", fixed=None, issues=["CVE-2025-1"])]
         a = repair.advisories("cpio", data, fetch=lambda u: "{}", installed="2.15-3.1")
         self.assertTrue(a[0]["newer"])
         self.assertFalse(repair.advisories("cpio", data, fetch=lambda u: "{}", installed="2.12-1")[0]["newer"])
         self.assertIn("NEWER", repair.advisory_text("cpio", "2.15-3.1", a))
 
     def test_cve_beschreibung_geht_an_die_ki(self):
-        data = [dict(name="AVG-1", packages=["exim"], status="Vulnerable", affected="4.95-2", fixed=None, issues=["CVE-1"])]
+        data = [dict(name="AVG-1", packages=["exim"], status="Vulnerable", affected="4.95-2", fixed=None, issues=["CVE-2025-1"])]
         def fetch(u):
-            return '{"description": "STARTTLS response injection"}' if u.endswith("CVE-1.json") else "{}"
+            return '{"description": "STARTTLS response injection"}' if u.endswith("CVE-2025-1.json") else "{}"
         a = repair.advisories("exim", data, fetch=fetch, installed="4.100.3-1.1")
         self.assertIn("STARTTLS response injection", repair.advisory_text("exim", "4.100.3-1.1", a))
 
@@ -256,6 +256,40 @@ class Geschlossen(unittest.TestCase):
                           "    tls_errstr = US\"synch error before connect\";\n    goto TLS_CONN_FAILED;\n  }\n")
         self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
 
+    PRO_CVE = ("ALREADY_FIXED\nCVE-2025-1: Puffer wird geprüft.\n```\n  if (sx->inblock.ptr != sx->inblock.ptrend)\n```\n"
+               "CVE-2025-2: auch zu.\n```\n  tls_errstr = US\"synch error before connect\";\n```\n"
+               "CVE-2025-3: NOT_CONFIRMED: shell.c nicht im Auszug, sehr wahrscheinlich behoben.\n")
+
+    def test_je_cve_nur_die_belegten_zaehlen(self):
+        self.assertEqual(repair.confirmed_cves(self.PRO_CVE, [self.f], ["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"]), {"CVE-2025-1", "CVE-2025-2"})
+
+    def test_erfundener_beleg_einer_cve_zaehlt_nicht(self):
+        falsch = self.PRO_CVE.replace("synch error before connect", "alles bestens")
+        self.assertEqual(repair.confirmed_cves(falsch, [self.f], ["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"]), {"CVE-2025-1"})
+
+    def test_cve_ohne_abschnitt_zaehlt_nicht_und_fremde_cve_auch_nicht(self):
+        self.assertEqual(repair.confirmed_cves(self.PRO_CVE, [self.f], ["CVE-2025-1", "CVE-2025-9"]), {"CVE-2025-1"})
+
+    def test_ein_beleg_ohne_cve_abschnitte_nur_bei_genau_einer_cve(self):
+        self.assertEqual(repair.confirmed_cves(self.ANTWORT, [self.f], ["CVE-2025-1"]), {"CVE-2025-1"})
+        self.assertEqual(repair.confirmed_cves(self.ANTWORT, [self.f], ["CVE-2025-1", "CVE-2025-2"]), set())
+
+    def test_teilweise_geschlossen_ist_nicht_behoben(self):
+        kf = repair.KeinFix("x", cves=["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"], geschlossen=["CVE-2025-1", "CVE-2025-2"])
+        self.assertFalse(kf.behoben)
+        self.assertEqual(kf.offen, ["CVE-2025-3"])
+        self.assertTrue(repair.KeinFix("x", cves=["CVE-2025-1"], geschlossen=["CVE-2025-1"]).behoben)
+        self.assertFalse(repair.KeinFix("x", cves=["CVE-2025-1"]).behoben)
+
+    def test_vermerk_vereint_cves_derselben_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / "c.json"
+            repair.mark_closed("libxml2", "2.15.4-1.1", ["CVE-2025-1"], "r", "KI", "e", closed=c)
+            repair.mark_closed("libxml2", "2.15.4-1.1", ["CVE-2025-2"], "r", "KI", "e", closed=c)
+            self.assertEqual(repair._load(c)["libxml2"]["cves"], ["CVE-2025-1", "CVE-2025-2"])
+            repair.mark_closed("libxml2", "2.16-1", ["CVE-2025-3"], "r", "KI", "e", closed=c)      # neue Version: Neustart
+            self.assertEqual(repair._load(c)["libxml2"]["cves"], ["CVE-2025-3"])
+
     def test_beleg_wird_im_quelltext_gefunden_trotz_anderem_leerraum(self):
         self.assertTrue(repair.verify_evidence(self.ANTWORT, [self.f]))
 
@@ -272,12 +306,12 @@ class Geschlossen(unittest.TestCase):
         self.assertIsNone(repair.extract_diff("NO_FIX: nicht sichtbar"))
 
     def test_vermerk_gilt_fuer_version_und_cves(self):
-        it = dict(name="exim", sev="high", fix="", cves=["CVE-1"], type="")
-        neu = dict(name="exim", sev="high", fix="", cves=["CVE-1", "CVE-2"], type="")
-        mitfix = dict(name="exim", sev="high", fix="4.101", cves=["CVE-1"], type="")
+        it = dict(name="exim", sev="high", fix="", cves=["CVE-2025-1"], type="")
+        neu = dict(name="exim", sev="high", fix="", cves=["CVE-2025-1", "CVE-2025-2"], type="")
+        mitfix = dict(name="exim", sev="high", fix="4.101", cves=["CVE-2025-1"], type="")
         with tempfile.TemporaryDirectory() as d:
             c = Path(d) / "c.json"
-            repair.mark_closed("exim", "4.100.3-1.1", ["CVE-1"], "schon zu", "Claude-Abo", "zeile", closed=c)
+            repair.mark_closed("exim", "4.100.3-1.1", ["CVE-2025-1"], "schon zu", "Claude-Abo", "zeile", closed=c)
             gleich = lambda n: "4.100.3-1.1"
             o, s = repair.split_closed([it], closed=c, installed=gleich)
             self.assertEqual((o, [x["item"]["name"] for x in s]), ([], ["exim"]))
@@ -288,7 +322,7 @@ class Geschlossen(unittest.TestCase):
             self.assertEqual(repair.split_closed([it], closed=c, installed=gleich)[0], [it])
 
     def test_kein_vermerk_ohne_datei(self):
-        it = dict(name="exim", sev="high", fix="", cves=["CVE-1"], type="")
+        it = dict(name="exim", sev="high", fix="", cves=["CVE-2025-1"], type="")
         self.assertEqual(repair.split_closed([it], closed="/nicht/da.json", installed=lambda n: "1")[0], [it])
 
 
