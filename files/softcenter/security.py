@@ -1,18 +1,23 @@
 """Sicherheit: Paket-Details, Dienste und Ports, Angaben des Arch-Sicherheitsteams und der Beheben-Plan.
 
-Das Tool installiert hier nichts Fremdes und baut keine Entwicklungsstände. „Beheben“ heißt: ein vorhandenes Update
-einspielen und, wo es keinen Fix gibt, die Gefahr verringern (unnötige Dienste stoppen, unnötige Pakete entfernen).
-Jede Maßnahme wird einzeln mit Begründung gezeigt und läuft erst nach Bestätigung im Terminal."""
+„Beheben“ heißt: ein vorhandenes Update einspielen und, wo es keinen Fix gibt, die Gefahr verringern (unnötige Dienste
+stoppen, unnötige Pakete entfernen). Entwicklungsstände (<name>-git aus dem AUR) baut das Tool nie von selbst: Sie sind nur
+eine Auswahl, die du einzeln ankreuzt, nie vorangekreuzt, nur für Pakete, die niemand braucht und die nicht geschützt sind.
+paru zeigt dann vor dem Bauen das PKGBUILD zur Prüfung. Jede Maßnahme wird einzeln mit Begründung gezeigt und läuft erst nach
+Bestätigung im Terminal."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
+import urllib.parse
 import urllib.request
+from datetime import datetime
 
 from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                             QVBoxLayout, QWidget)
 
 from . import backend
 from .common import Card, make_label, separator, set_state, sh
@@ -127,6 +132,47 @@ def tracker_entries(data, name):
     return [r for r in data if name in r.get("packages", []) and r.get("status") == "Vulnerable"]
 
 
+AUR_RPC = "https://aur.archlinux.org/rpc/v5/info"
+PKG_NAME = re.compile(r"^[a-z0-9@._+-]+$")
+
+
+def parse_aur_dev(data):
+    """Antwort der AUR-Schnittstelle -> {Paketname: Angaben zum Entwicklungsstand <name>-git}."""
+    res = {}
+    for r in (data.get("results", []) if isinstance(data, dict) else []):
+        n = str(r.get("Name", ""))
+        if n.endswith("-git") and PKG_NAME.match(n):
+            res[n[:-4]] = dict(pkg=n, version=str(r.get("Version", "")), maintainer=r.get("Maintainer") or "verwaist",
+                               votes=int(r.get("NumVotes") or 0), modified=int(r.get("LastModified") or 0),
+                               outdated=bool(r.get("OutOfDate")))
+    return res
+
+
+def aur_dev_info(names, timeout=8):
+    """Fragt das AUR, ob es zu den Paketen einen Entwicklungsstand (<name>-git) gibt.
+    Rückgabe: {name: Angaben}, oder None, wenn das AUR nicht erreichbar ist (dann wird nichts angeboten)."""
+    names = [n for n in names if PKG_NAME.match(n)]
+    if not names:
+        return {}
+    query = "&".join("arg[]=" + urllib.parse.quote(n + "-git") for n in names)
+    try:
+        with urllib.request.urlopen(f"{AUR_RPC}?{query}", timeout=timeout) as r:
+            return parse_aur_dev(json.load(r))
+    except Exception:
+        return None
+
+
+def dev_detail(name, d):
+    """Begründung und Warnung zu einem Entwicklungsstand."""
+    stand = datetime.fromtimestamp(d["modified"]).strftime("%d.%m.%Y") if d["modified"] else "unbekannt"
+    alt = d["modified"] and time.time() - d["modified"] > 365 * 86400
+    return ("Entwicklungsstand aus dem AUR-Paket %s (Betreuer: %s, zuletzt geändert %s%s, %d Stimmen%s). Er wird aus dem Quelltext "
+            "gebaut und ersetzt „%s“. Das ist fremder Code: Nur ankreuzen, wenn du dem Betreuer vertraust. paru zeigt vor dem "
+            "Bauen das PKGBUILD zur Prüfung. Ob die Lücke dort schon behoben ist, prüft das Tool nicht."
+            % (d["pkg"], d["maintainer"], stand, " – seit über einem Jahr nicht mehr angefasst" if alt else "", d["votes"],
+               ", als veraltet markiert" if d["outdated"] else "", name))
+
+
 def cve_links(cves, limit=8):
     shown = "".join(f'<a href="https://security.archlinux.org/{c}">{c}</a> ' for c in cves[:limit])
     return shown + (f"+{len(cves) - limit} weitere" if len(cves) > limit else "")
@@ -179,8 +225,19 @@ def assess(item):
     return a
 
 
-def build_plan(items, assessments=None):
-    """Alle Maßnahmen für die verwundbaren Pakete. Rückgabe: (Maßnahmen, Bewertungen)."""
+def dev_candidates(assessments):
+    """Namen der Pakete, für die ein Entwicklungsstand überhaupt in Frage kommt: ohne Fix, nicht geschützt, von niemandem
+    gebraucht und ohne laufenden oder eingeschalteten Dienst (ein Entwicklungsstand kann z. B. Daten eines Datenbankservers
+    unbrauchbar machen)."""
+    def live(a):
+        return any(s.get("active") == "active" or s.get("enabled") == "enabled" for s in a.get("services", []))
+    return [a["item"]["name"] for a in assessments
+            if not a["item"]["fix"] and not a["protected"] and not a["needed"] and not live(a)]
+
+
+def build_plan(items, assessments=None, dev=None):
+    """Alle Maßnahmen für die verwundbaren Pakete. Rückgabe: (Maßnahmen, Bewertungen).
+    dev: Ergebnis von aur_dev_info() für dev_candidates(); None heißt „nicht geprüft“, dann gibt es keine Entwicklungsstände."""
     assessments = assessments or [assess(i) for i in items]
     actions = []
     fixable = [a for a in assessments if a["item"]["fix"]]
@@ -202,6 +259,16 @@ def build_plan(items, assessments=None):
             extra = [t for t in targets if t != x["pkg"]]
             if extra:
                 x["detail"] += " Mit entfernt würden: " + ", ".join(extra[:6])
+    # Entwicklungsstände: nur auf Wunsch (nie vorangekreuzt), nur wo sie in Frage kommen und paru da ist
+    for name in dev_candidates(assessments):
+        d = (dev or {}).get(name)
+        if not d:
+            continue
+        x = dict(key="dev:" + name, kind="dev", pkg=name, checked=False, cmd=None, detail=dev_detail(name, d),
+                 title="Entwicklungsstand „%s“ aus dem AUR bauen (ersetzt %s)" % (d["pkg"], name))
+        if not shutil.which("paru"):
+            x["blocked"] = "paru ist nicht installiert"
+        actions.append(x)
     return actions, assessments
 
 
@@ -215,9 +282,13 @@ def plan_command(actions, selected):
     for a in chosen:
         if a["kind"] == "stop":
             parts.append(a["cmd"])
-    rem = [a["pkg"] for a in chosen if a["kind"] == "remove"]
+    devs = [a["pkg"] for a in chosen if a["kind"] == "dev" and PKG_NAME.match(a["pkg"])]
+    # Was durch einen Entwicklungsstand ersetzt wird, wird nicht zusätzlich entfernt
+    rem = [a["pkg"] for a in chosen if a["kind"] == "remove" and a["pkg"] not in devs]
     if rem:
         parts.append("sudo pacman -Rns " + " ".join(rem))
+    if devs:
+        parts.append("paru -S " + " ".join(p + "-git" for p in devs))
     return " && ".join(parts)
 
 
@@ -342,7 +413,7 @@ class DetailDialog(QDialog):
 class FixPlanDialog(QDialog):
     """„Beheben“: zeigt jede mögliche Maßnahme mit Begründung zum Ankreuzen; ausgeführt wird im Terminal."""
 
-    def __init__(self, parent, actions, assessments, host):
+    def __init__(self, parent, actions, assessments, host, dev_checked=True):
         super().__init__(parent)
         self.host, self.actions = host, actions
         self.setObjectName("root")
@@ -350,9 +421,12 @@ class FixPlanDialog(QDialog):
         self.resize(680, 640)
         outer, lay = _scroll_body(self)
         lay.addWidget(make_label("Beheben und Gefahr verringern", "h1"))
-        lay.addWidget(make_label("Das Tool baut keine Entwicklungsstände und installiert nichts Fremdes. Es spielt vorhandene Updates ein "
-                                 "und schlägt sonst nur Maßnahmen vor, die das Risiko senken. Kreuze an, was passieren soll – "
-                                 "du siehst den Befehl, bevor etwas läuft.", "desc", True))
+        lay.addWidget(make_label("Das Tool spielt vorhandene Updates ein und schlägt sonst Maßnahmen vor, die das Risiko senken. "
+                                 "Entwicklungsstände aus dem AUR (fremder Code, aus dem Quelltext gebaut) gibt es nur als Angebot "
+                                 "und sind nie vorangekreuzt. Kreuze an, was passieren soll – du siehst den Befehl, bevor etwas läuft.",
+                                 "desc", True))
+        if not dev_checked:
+            lay.addWidget(make_label("Das AUR war nicht erreichbar: Entwicklungsstände wurden nicht geprüft.", "muted", True))
         self.boxes = {}
         c = Card("Maßnahmen")
         lay.addWidget(c)
@@ -365,6 +439,7 @@ class FixPlanDialog(QDialog):
             cb = QCheckBox(a["title"])
             cb.setChecked(a["checked"] and not a.get("blocked"))
             cb.setEnabled(not a.get("blocked"))
+            cb.toggled.connect(lambda on, k=a["key"]: self.exclusive(k, on))
             cb.toggled.connect(self.refresh)
             self.boxes[a["key"]] = cb
             c.lay.addWidget(cb)
@@ -390,6 +465,13 @@ class FixPlanDialog(QDialog):
         self.go.clicked.connect(self.execute)
         row.addWidget(self.go)
         self.refresh()
+
+    def exclusive(self, key, on):
+        """Entfernen und Entwicklungsstand desselben Pakets schließen sich aus."""
+        kind, _, pkg = key.partition(":")
+        other = {"remove": "dev:", "dev": "remove:"}.get(kind)
+        if on and other and other + pkg in self.boxes:
+            self.boxes[other + pkg].setChecked(False)
 
     def selected(self):
         return {k for k, cb in self.boxes.items() if cb.isChecked()}
@@ -457,5 +539,10 @@ class SecurityDialog(QDialog):
         row.addWidget(fixb)
 
     def fix(self):
-        actions, assessments = build_plan(self.items, self.assessments)
-        FixPlanDialog(self, actions, assessments, self.page.host).exec()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # fragt das AUR (wenige Sekunden) und prüft Entfernen
+        try:
+            dev = aur_dev_info(dev_candidates(self.assessments))
+            actions, assessments = build_plan(self.items, self.assessments, dev)
+        finally:
+            QApplication.restoreOverrideCursor()
+        FixPlanDialog(self, actions, assessments, self.page.host, dev_checked=dev is not None).exec()

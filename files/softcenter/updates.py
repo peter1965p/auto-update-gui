@@ -141,7 +141,10 @@ def parse_audit(out):
     res.sort(key=lambda a: (not a["fix"], SEV_RANK.get(a["sev"], 9), a["name"]))
     return res
 
-def audit_text(items, roles=None):
+AUDIT_SHORT = 3     # so viele Pakete zeigt die Karte zugeklappt (mit Fix: 5)
+
+def audit_text(items, roles=None, expanded=False):
+    """Text der Sicherheitszeile. Zugeklappt die schwersten Pakete, aufgeklappt alle."""
     if not items: return "Sicherheit (arch-audit): ✓ keine bekannten Lücken"
     fixable = [a for a in items if a["fix"]]
     n = len(items); open_ = n - len(fixable)
@@ -154,15 +157,22 @@ def audit_text(items, roles=None):
         breakdown = ", ".join(f"{sev[k]} {SEV_DE[k]}" for k in ("critical", "high", "medium", "low") if sev.get(k))
         head = (f"Sicherheit (arch-audit): ℹ {n} {'Paket' if n == 1 else 'Pakete'} mit bekannten Lücken"
                 + (f" ({breakdown})" if breakdown else "") + " – für keines gibt es derzeit ein Update.\n"
-                "   Du kannst gerade nichts tun. Sobald ein Fix erscheint, wirst du hier und im Tray gewarnt.")
-        show = sorted(items, key=lambda a: (SEV_RANK.get(a["sev"], 9), a["name"]))[:3]
+                "   Fixes kommen mit dem normalen Update, du wirst hier und im Tray gewarnt. Was du bis dahin selbst tun kannst "
+                "(z. B. ungenutzte Pakete entfernen), zeigt „Details & Beheben“.")
+        show = sorted(items, key=lambda a: (SEV_RANK.get(a["sev"], 9), a["name"]))
+    limit = len(show) if expanded else (5 if fixable else AUDIT_SHORT)
     rows = []
-    for a in show[:5]:
+    for a in show[:limit]:
         cve = ", ".join(a["cves"][:2]) + (f" +{len(a['cves']) - 2}" if len(a["cves"]) > 2 else "")
         rows.append(f"   {a['name']} · {SEV_DE.get(a['sev'], 'unbekannt')} · " + (f"Fix {a['fix']}" if a["fix"] else "kein Fix")
                     + (f" · {roles[a['name']]}" if roles and a["name"] in roles else (f" · {cve}" if cve else "")))
-    more = len(show) - 5 if fixable else n - 3
+    more = len(show) - limit
     return head + "\n" + "\n".join(rows) + (f"\n   … und {more} weitere" if more > 0 else "")
+
+def audit_collapsible(items):
+    """True, wenn die Sicherheitszeile mehr Pakete hat, als zugeklappt zu sehen sind."""
+    fixable = [a for a in items if a["fix"]]
+    return len(fixable or items) > (5 if fixable else AUDIT_SHORT)
 
 def journal_last_run():
     """(InvocationID, Ergebnis) des letzten Laufs aus dem Journal. Nach einem Neustart hat systemd den Zustand des
@@ -673,7 +683,11 @@ class UpdatesPage(QWidget):
         self.repolabel = make_label("System (pacman): nicht geprüft", wrap=True)
         self.aurlabel = make_label("AUR: nicht geprüft", wrap=True)
         self.auditlabel = make_label("Sicherheit (arch-audit): nicht geprüft", wrap=True); self.audit = []
+        self.audit_expanded = False; self.audit_roles = {}
+        self.auditmore = QPushButton(); self.auditmore.setObjectName("flat"); self.auditmore.setVisible(False)
+        self.auditmore.setCursor(Qt.CursorShape.PointingHandCursor); self.auditmore.clicked.connect(self.toggle_audit)
         c.lay.addWidget(self.repolabel); c.lay.addWidget(self.aurlabel); c.lay.addWidget(self.auditlabel)
+        c.lay.addWidget(self.auditmore, 0, Qt.AlignmentFlag.AlignLeft)
         arow = QHBoxLayout(); c.lay.addLayout(arow)
         self.checkbtn = QPushButton("Jetzt prüfen"); self.checkbtn.clicked.connect(self.check_updates); arow.addWidget(self.checkbtn)
         self.aurbtn = QPushButton("AUR im Terminal installieren"); self.aurbtn.clicked.connect(self.install_aur)
@@ -783,6 +797,7 @@ class UpdatesPage(QWidget):
 
     def apply_cfg(self):
         self.auditlabel.setVisible(flag("audit", True))
+        if not flag("audit", True): self.auditmore.setVisible(False)
         self.checker.start(int(cfg.value("interval", 3)) * 3600 * 1000)
         if flag("selfcheck"): self.vchecker.start(12 * 3600 * 1000)
         else: self.vchecker.stop()
@@ -1298,7 +1313,7 @@ class UpdatesPage(QWidget):
         self.repolabel.setText("System (pacman): prüfe …"); self.aurlabel.setText("AUR: prüfe …")
         checks = [("repo", "checkupdates", []), ("aur", "paru", ["-Qua"])]
         if flag("audit", True):
-            self.auditlabel.setText("Sicherheit (arch-audit): prüfe …")
+            self.auditlabel.setText("Sicherheit (arch-audit): prüfe …"); self.auditmore.setVisible(False)
             checks.append(("audit", "arch-audit", ["-f", "%n|%s|%v|%c|%t"]))
         for name, cmd, args in checks:
             if not shutil.which(cmd):
@@ -1314,18 +1329,30 @@ class UpdatesPage(QWidget):
         finally: QApplication.restoreOverrideCursor()
         dlg.exec()
 
+    def show_audit(self):
+        """Setzt Text und „Alle anzeigen“-Knopf der Sicherheitszeile je nach Zustand."""
+        self.auditlabel.setText(audit_text(self.audit, self.audit_roles, self.audit_expanded))
+        more = audit_collapsible(self.audit)
+        self.auditmore.setVisible(more)
+        self.auditmore.setText("Weniger anzeigen ▴" if self.audit_expanded else f"Alle {len(self.audit)} anzeigen ▾")
+
+    def toggle_audit(self):
+        self.audit_expanded = not self.audit_expanded
+        self.show_audit()
+
     def done_audit(self, code, out, err):
+        self.auditmore.setVisible(False)
         if code is None:
             self.audit = []; self.secbtn.setEnabled(False); self.auditlabel.setText("Sicherheit: arch-audit fehlt  →  sudo pacman -S arch-audit"); return
         items = parse_audit(out)
         if code not in (0, 1) or (not items and err.strip()):
             self.audit = []; self.secbtn.setEnabled(False); self.auditlabel.setText("Sicherheit (arch-audit): Prüfung fehlgeschlagen – keine Verbindung zu security.archlinux.org?"); return
         self.audit = items
-        roles = {}
-        for a in items[:8]:      # kurze Erklärung ("wozu") für die Zeilen der Karte
+        self.audit_roles = {}
+        for a in items[:30]:      # kurze Erklärung ("wozu") für die Zeilen der Karte, auch für die aufgeklappten
             info = sec_info(a["name"]); n = len(info["required"])
-            roles[a["name"]] = sec_role(a["name"], info) + (f" ({n} brauchen es)" if n else "")
-        self.auditlabel.setText(audit_text(items, roles)); self.secbtn.setEnabled(bool(items))
+            self.audit_roles[a["name"]] = sec_role(a["name"], info) + (f" ({n} brauchen es)" if n else "")
+        self.show_audit(); self.secbtn.setEnabled(bool(items))
 
     def done_check(self, name, code, out, err=""):
         self.procs.pop(name, None)

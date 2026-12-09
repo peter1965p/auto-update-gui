@@ -13,7 +13,7 @@ Qt6-Oberfläche, getestet auf CachyOS. Bei allem siehst du, was gerade passiert.
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-sysupdate.png" width="900" alt="Visual Death SysUpdate – Updates im Dunkelmodus">
+  <img src="docs/screenshot-sysupdate-breit.png" width="900" alt="Visual Death SysUpdate – Updates im Dunkelmodus, mit Ablauf und Protokoll">
 </p>
 
 > Früher **SoftCenter** bzw. Auto Update GUI. Bestehende Installationen aktualisieren sich wie gewohnt.
@@ -57,7 +57,7 @@ Optionen: `--tray` (ohne Fenster starten), `--theme=dark|light`.
 - **Zeitplan** per systemd-Timer: täglich, wöchentlich oder nach dem Start. Läuft auch nachts ohne Login, weckt den Rechner aus dem Standby und verhindert Standby während des Updates; verpasste Läufe werden nachgeholt.
 - **Ablauf:** optional Btrfs-Snapshot (Snapper) → `pacman -Syu` → auf Visual Death Lab OS die Lab-Programme (`itlab-aktualisieren`, eigene Phase „Lab“) → optional AUR (paru; fehlt es, wird es vorher eingerichtet).
 - **Ablaufanzeige** mit Start, Ende und Dauer pro Schritt, aktueller Tätigkeit, Download-Fortschritt in Echtzeit (MiB, Prozent, MiB/s, Restzeit) und einem Ablaufprotokoll mit Uhrzeiten (Rohausgabe oder ausgewertet).
-- **Sicherheitsprüfung** mit `arch-audit` (CVE, Schweregrad, Fix verfügbar; Warnung nur, wenn es einen Fix gibt).
+- **Sicherheitsprüfung** mit `arch-audit` (CVE, Schweregrad, Fix verfügbar; Warnung nur, wenn es einen Fix gibt). Die Karte zeigt die schwersten Pakete, „Alle anzeigen“ klappt die ganze Liste auf.
 - **Neustart-Hinweis:** Nach Updates erkennt das Tool, ob ein Neustart sinnvoll ist (Kernel ersetzt, systemd, glibc, Treiber oder Microcode aktualisiert), zeigt unten den Knopf „System neu starten“ und meldet es einmal im Tray.
 - **Mirrors:** Status und Knopf „Mirrors jetzt aktualisieren“ (`cachyos-rate-mirrors` oder `reflector`, je nach System).
 - **Systray** mit Update-Zähler, Benachrichtigungen und Autostart, ersetzt Cachy-Update. Das Zahnrad dreht sich, während geladen, gebaut oder installiert wird.
@@ -65,7 +65,7 @@ Optionen: `--tray` (ohne Fenster starten), `--theme=dark|light`.
 <details>
 <summary><b>Wenn etwas scheitert oder lange dauert</b></summary>
 
-- **Sicherheit verstehen und beheben:** Zu jedem Paket mit bekannter Lücke zeigt das Tool, wozu es dient, ob du es selbst installiert hast, wer es braucht, ob ein Dienst läuft und ob er von außen erreichbar ist, dazu die Meldungen des Arch-Sicherheitsteams. **„Beheben“** spielt vorhandene Updates ein und schlägt sonst nur Maßnahmen vor, die das Risiko senken (unnötige Dienste stoppen, unnötige Pakete entfernen), jede einzeln zum Ankreuzen, mit sichtbarem Befehl. Es baut keine Entwicklungsstände und installiert nichts Fremdes.
+- **Sicherheit verstehen und beheben:** Zu jedem Paket mit bekannter Lücke zeigt das Tool, wozu es dient, ob du es selbst installiert hast, wer es braucht, ob ein Dienst läuft und ob er von außen erreichbar ist, dazu die Meldungen des Arch-Sicherheitsteams. **„Beheben“** spielt vorhandene Updates ein und schlägt sonst nur Maßnahmen vor, die das Risiko senken (unnötige Dienste stoppen, unnötige Pakete entfernen), jede einzeln zum Ankreuzen, mit sichtbarem Befehl. Von selbst baut das Tool nichts und installiert nichts Fremdes. Auf Wunsch bietet es für Pakete, die niemand braucht und die keinen Dienst haben, einen **Entwicklungsstand** (`<name>-git` aus dem AUR) an: nie vorangekreuzt, mit Betreuer, Alter und Warnung, und `paru` zeigt vor dem Bauen das PKGBUILD. Ob die Lücke dort behoben ist, prüft das Tool nicht.
 - **Aussetzen bis zum Folge-Update:** Scheitert ein AUR-Paket (z. B. kaputter Download beim Betreuer), bietet der fehlgeschlagene Schritt zwei Wege: „dauerhaft überspringen“ oder „aussetzen, bis ein Folge-Update kommt“. Ausgesetzte Pakete merkt sich das Tool samt Version; der nächtliche Lauf und das Visual Death SysUpdate im Hintergrund prüfen im AUR, ob es eine andere Version gibt, und nehmen das Paket dann selbst wieder auf (Meldung im Tray, „Wieder aufnehmen“ geht auch von Hand).
 - **Ausnahmeliste:** Pakete, die der automatische Lauf überspringen soll (pacman und paru, `--ignore`). Am fehlgeschlagenen AUR-Schritt gibt es dazu einen Knopf „Paket künftig überspringen“.
 - **Warnung vor langen Bauvorgängen:** Würde ein AUR-Update große Pakete aus dem Quelltext bauen (PHP, Chromium, Kernel, Compiler …), markiert die Updateliste sie mit ⏱ und vor dem Start fragt das Tool nach, mit Hinweis auf fertig gebaute Alternativen (Repo-Paket, Chaotic-AUR, `-bin`) und der Möglichkeit, die Pakete auszusetzen.
