@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "5.3.1"
+VERSION = "5.3.2"
 SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
@@ -52,6 +52,15 @@ def sh(*cmd):
 
 def vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+def disk_version(path=None):
+    """Die VERSION, die jetzt in common.py auf der Platte steht (None, wenn nicht lesbar). Weicht sie von der laufenden ab, wurde das Tool
+    aktualisiert, während es lief (Selbst-Update, install.sh, Paketverwaltung)."""
+    try:
+        m = re.search(r'(?m)^VERSION = "([^"]+)"', open(path or __file__, encoding="utf-8").read())
+        return m.group(1) if m else None
+    except OSError:
+        return None
 
 def parse_ts(s):
     """'Sat 2026-10-24 05:00:00 CEST' -> QDateTime oder None"""

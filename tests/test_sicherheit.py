@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 
-from softcenter import security, updates  # noqa: E402
+from softcenter import common, security, updates  # noqa: E402
 
 
 def item(name, sev="medium", fix=""):
@@ -83,6 +83,18 @@ class Beheben(unittest.TestCase):
     def test_unsauberer_name_kommt_nicht_in_den_befehl(self):
         actions = [dict(key="remove:x", kind="remove", pkg="x; rm -rf ~")]
         self.assertEqual(security.plan_command(actions, {"remove:x"}), "")
+
+
+class Neustart(unittest.TestCase):
+    def test_version_auf_der_platte_wird_gelesen(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+            f.write('x = 1\nVERSION = "5.4.0"\n')
+        self.addCleanup(os.unlink, f.name)
+        self.assertEqual(common.disk_version(f.name), "5.4.0")
+        self.assertGreater(common.vtuple(common.disk_version(f.name)), common.vtuple("5.3.1"))
+        self.assertIsNone(common.disk_version("/nicht/da.py"))
+        self.assertEqual(common.disk_version(), common.VERSION)        # die laufende Datei stimmt mit sich selbst überein
 
 
 if __name__ == "__main__":

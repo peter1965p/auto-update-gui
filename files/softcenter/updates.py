@@ -770,6 +770,7 @@ class UpdatesPage(QWidget):
         self.checker = QTimer(self); self.checker.timeout.connect(lambda: self.check_updates(True)); self.checker.start(int(cfg.value("interval", 3)) * 3600 * 1000)
         QTimer.singleShot(8000, lambda: self.check_updates(True))
         self.rtimer = QTimer(self); self.rtimer.timeout.connect(self.refresh_reboot); self.rtimer.start(60_000)
+        self.restarter = QTimer(self); self.restarter.timeout.connect(self.restart_if_updated); self.restarter.start(60_000)
         QTimer.singleShot(4000, self.refresh_reboot)
         self.vchecker = QTimer(self); self.vchecker.timeout.connect(self.check_self_update); self.vchecker.start(12 * 3600 * 1000)
         QTimer.singleShot(20000, self.check_self_update)
@@ -829,7 +830,7 @@ class UpdatesPage(QWidget):
     def quit(self):
         # Tray-Icon sofort entfernen, Timer/Prozesse stoppen, notfalls hart beenden
         self.tray.setVisible(False)
-        for t in (self.timer, self.checker, self.vchecker, self.spinner): t.stop()
+        for t in (self.timer, self.checker, self.vchecker, self.spinner, self.restarter): t.stop()
         if self.ap_thread:        # Hintergrundlauf sauber beenden (bricht laufende Bauten ab)
             self.ap_worker.cancel = True; self.ap_thread.quit(); self.ap_thread.wait(8000)
         for p in list(self.procs.values()) + [self.selfproc, self.aurproc if hasattr(self, "aurproc") else None]:
@@ -1519,14 +1520,26 @@ class UpdatesPage(QWidget):
         p.finished.connect(lambda code, _s: self.self_update_done(code, bytes(p.readAllStandardError()).decode()))
         p.start("pkexec", ["/usr/local/bin/auto-update-self", self.upd_tag])
 
+    def restart_app(self):
+        """Startet die App neu, mit Fenster oder nur im Systray, wie sie gerade läuft."""
+        self.tray.hide()
+        os.execv(sys.executable, [sys.executable, "/usr/local/bin/auto-update-gui"] + ([] if self.isVisible() else ["--tray"]))
+
+    def restart_if_updated(self):
+        """Wurde das Tool auf der Platte aktualisiert (egal wie), startet es sich im Hintergrund neu, damit ein Systray nicht mit altem Code
+        weiterläuft. Nur wenn nichts läuft und das Fenster zu ist; ein offenes Fenster wird nie unter den Händen weggezogen."""
+        disk = disk_version()
+        if not disk or vtuple(disk) <= vtuple(VERSION): return
+        busy = (self.procs or self.selfproc or self.ap_thread or getattr(self, "was_active", False) or self.isVisible()
+                or any(w.isVisible() for w in QApplication.topLevelWidgets() if isinstance(w, QDialog)))
+        if not busy: self.restart_app()
+
     def self_update_done(self, code, err):
         self.selfproc = None
         if code:
             self.upd_btn.setEnabled(True); self.upd_btn.setText("Jetzt aktualisieren")
             QMessageBox.warning(self, "Update fehlgeschlagen", err.strip() or "Abgebrochen"); return
-        self.tray.hide()
-        args = [sys.executable, "/usr/local/bin/auto-update-gui"] + ([] if self.isVisible() else ["--tray"])
-        os.execv(sys.executable, args)
+        self.restart_app()
 
     def install_aur(self):
         choice = self.ask_heavy()
