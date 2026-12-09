@@ -1,4 +1,4 @@
-"""Sicherheitsanzeige und Entwicklungsstände, ohne Eingriff ins System: python3 -m unittest discover -s tests"""
+"""Sicherheitsanzeige und Beheben-Plan, ohne Eingriff ins System: python3 -m unittest discover -s tests"""
 import os
 import sys
 import unittest
@@ -48,76 +48,26 @@ class AuditText(unittest.TestCase):
         self.assertNotIn("b · mittel", t)
 
 
-class Entwicklungsstand(unittest.TestCase):
-    AUR = {"results": [
-        {"Name": "exim-git", "Version": "r100-1", "Maintainer": "someone", "NumVotes": 3, "LastModified": 1700000000, "OutOfDate": None},
-        {"Name": "nginx-git", "Version": "r5-1", "Maintainer": None, "NumVotes": 0, "LastModified": 0, "OutOfDate": 1700000000},
-        {"Name": "böse; rm -rf ~-git", "Version": "1"},
-        {"Name": "kein-suffix", "Version": "1"}]}
+class Beheben(unittest.TestCase):
+    def test_entfernen_ist_nie_vorangekreuzt(self):
+        for info in (dict(explicit=True, optional=[], required=[]), dict(explicit=False, optional=[], required=[])):
+            with mock.patch.object(security, "pkg_info", return_value=info), mock.patch.object(security, "pkg_services", return_value=[]), \
+                    mock.patch.object(security, "exposure", return_value=([], [])), mock.patch.object(security.backend, "is_protected", return_value=False):
+                a = security.assess(item("wget"))
+            self.assertTrue(a["actions"])
+            self.assertFalse(any(x["checked"] for x in a["actions"]))
 
-    def test_antwort_wird_gelesen_und_unsaubere_namen_fliegen_raus(self):
-        d = security.parse_aur_dev(self.AUR)
-        self.assertEqual(sorted(d), ["exim", "nginx"])
-        self.assertEqual(d["exim"]["pkg"], "exim-git")
-        self.assertEqual(d["nginx"]["maintainer"], "verwaist")
-        self.assertTrue(d["nginx"]["outdated"])
-        self.assertEqual(security.parse_aur_dev(None), {})
-
-    def test_nur_ungeschuetzte_ungebrauchte_ohne_fix_kommen_in_frage(self):
-        a = [assessment("exim"), assessment("pam", protected=True), assessment("libxml2", needed=92),
-             assessment("openvpn", fix="2.7")]
-        self.assertEqual(security.dev_candidates(a), ["exim"])
-
-    def test_laufender_oder_eingeschalteter_dienst_schliesst_es_aus(self):
-        aktiv = [dict(unit="postgresql.service", active="active", enabled="disabled")]
-        an = [dict(unit="x.service", active="inactive", enabled="enabled")]
-        aus = [dict(unit="y.service", active="inactive", enabled="disabled")]
-        a = [assessment("postgresql", services=aktiv), assessment("x", services=an), assessment("y", services=aus)]
-        self.assertEqual(security.dev_candidates(a), ["y"])
-
-    def test_veralteter_entwicklungsstand_wird_benannt(self):
-        alt = security.dev_detail("wget", dict(pkg="wget-git", maintainer="m", votes=1, modified=1636934400, outdated=False))
-        neu = security.dev_detail("wget", dict(pkg="wget-git", maintainer="m", votes=1, modified=int(security.time.time()), outdated=False))
-        self.assertIn("seit über einem Jahr nicht mehr angefasst", alt)
-        self.assertNotIn("seit über einem Jahr", neu)
-
-    def test_angebot_ist_nie_vorangekreuzt(self):
-        dev = security.parse_aur_dev(self.AUR)
-        with mock.patch.object(security.shutil, "which", return_value="/usr/bin/paru"):
-            actions, _ = security.build_plan([], [assessment("exim")], dev)
-        x = next(a for a in actions if a["kind"] == "dev")
-        self.assertFalse(x["checked"])
-        self.assertNotIn("blocked", x)
-        self.assertIn("exim-git", x["title"])
-        self.assertIn("fremder Code", x["detail"])
-
-    def test_ohne_paru_ist_es_gesperrt(self):
-        dev = security.parse_aur_dev(self.AUR)
-        with mock.patch.object(security.shutil, "which", return_value=None):
-            actions, _ = security.build_plan([], [assessment("exim")], dev)
-        self.assertEqual(next(a for a in actions if a["kind"] == "dev")["blocked"], "paru ist nicht installiert")
-
-    def test_ohne_aur_antwort_wird_nichts_angeboten(self):
-        actions, _ = security.build_plan([], [assessment("exim")], None)
-        self.assertFalse([a for a in actions if a["kind"] == "dev"])
-
-    def test_befehl_und_vorrang_vor_dem_entfernen(self):
-        actions = [dict(key="remove:exim", kind="remove", pkg="exim", checked=True),
-                   dict(key="dev:exim", kind="dev", pkg="exim", checked=False),
-                   dict(key="remove:wget", kind="remove", pkg="wget", checked=True)]
+    def test_befehl_zum_entfernen(self):
+        actions = [dict(key="remove:exim", kind="remove", pkg="exim"), dict(key="remove:wget", kind="remove", pkg="wget")]
         self.assertEqual(security.plan_command(actions, {"remove:exim", "remove:wget"}), "sudo pacman -Rns exim wget")
-        self.assertEqual(security.plan_command(actions, {"dev:exim"}), "paru -S exim-git")
-        # beides für dasselbe Paket: der Entwicklungsstand ersetzt es, entfernt wird nur der Rest
-        self.assertEqual(security.plan_command(actions, {"remove:exim", "dev:exim", "remove:wget"}),
-                         "sudo pacman -Rns wget && paru -S exim-git")
 
     def test_gesperrtes_wird_nie_ausgefuehrt(self):
-        actions = [dict(key="dev:exim", kind="dev", pkg="exim", checked=False, blocked="paru ist nicht installiert")]
-        self.assertEqual(security.plan_command(actions, {"dev:exim"}), "")
+        actions = [dict(key="remove:exim", kind="remove", pkg="exim", blocked="wird gebraucht")]
+        self.assertEqual(security.plan_command(actions, {"remove:exim"}), "")
 
     def test_unsauberer_name_kommt_nicht_in_den_befehl(self):
-        actions = [dict(key="dev:x", kind="dev", pkg="x; rm -rf ~", checked=False)]
-        self.assertEqual(security.plan_command(actions, {"dev:x"}), "")
+        actions = [dict(key="remove:x", kind="remove", pkg="x; rm -rf ~")]
+        self.assertEqual(security.plan_command(actions, {"remove:x"}), "")
 
 
 if __name__ == "__main__":

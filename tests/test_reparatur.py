@@ -1,0 +1,216 @@
+"""KI-Anbindung und Reparatur ohne Eingriff ins System: python3 -m unittest discover -s tests"""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
+
+from softcenter import ai, repair  # noqa: E402
+
+
+def stat(**bereit):
+    return [(i, n, bereit.get(i, False), "") for i, n in ai.ANBIETER]
+
+
+class Anbieterwahl(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(ai, "einstellung", side_effect=lambda n, d="": {"anbieter": self.fest}.get(n, d))
+        self.fest = "auto"
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_claude_abo_zuerst(self):
+        self.assertEqual(ai.waehle(stat(claude=True, ollama=True, anthropic=True)), "claude")
+
+    def test_ohne_abo_kommt_der_schluessel_vor_dem_lokalen_modell(self):
+        self.assertEqual(ai.waehle(stat(anthropic=True, ollama=True)), "anthropic")
+        self.assertEqual(ai.waehle(stat(openai=True, ollama=True)), "openai")
+
+    def test_nur_lokales_modell(self):
+        self.assertEqual(ai.waehle(stat(ollama=True)), "ollama")
+
+    def test_nichts_bereit_heisst_schluessel_anbieten(self):
+        self.assertIsNone(ai.waehle(stat()))
+
+    def test_feste_wahl_gilt_nur_wenn_bereit(self):
+        self.fest = "ollama"
+        self.assertEqual(ai.waehle(stat(claude=True, ollama=True)), "ollama")
+        self.assertEqual(ai.waehle(stat(claude=True)), "claude")
+
+    def test_frage_ohne_ki_wirft_klaren_fehler(self):
+        with mock.patch.object(ai, "waehle", return_value=None):
+            with self.assertRaises(ai.KiFehler):
+                ai.frage("s", "n")
+
+    def test_http_nur_lokal(self):
+        with self.assertRaises(ai.KiFehler):
+            ai._post("http://example.com/x", {}, {}, 1)
+
+
+class Schluessel(unittest.TestCase):
+    def test_datei_ohne_secret_tool_nur_fuer_den_benutzer(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ai, "KEYDIR", Path(d) / "k"), \
+                mock.patch.object(ai.shutil, "which", return_value=None):
+            ai.key_save("anthropic", "  geheim-123  ")
+            self.assertEqual(ai.key_load("anthropic"), "geheim-123")
+            self.assertEqual(oct((Path(d) / "k" / "ki-anthropic.key").stat().st_mode & 0o777), "0o600")
+            self.assertEqual(oct((Path(d) / "k").stat().st_mode & 0o777), "0o700")
+            ai.key_delete("anthropic")
+            self.assertEqual(ai.key_load("anthropic"), "")
+
+    def test_leerer_schluessel_wird_abgelehnt(self):
+        with self.assertRaises(ai.KiFehler):
+            ai.key_save("x", "   ")
+
+    def test_schluessel_geht_ueber_stdin_nicht_ueber_die_befehlszeile(self):
+        with mock.patch.object(ai.shutil, "which", return_value="/usr/bin/secret-tool"), \
+                mock.patch.object(ai.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            ai.key_save("anthropic", "geheim-123")
+        args, kw = run.call_args
+        self.assertNotIn("geheim-123", " ".join(args[0]))
+        self.assertEqual(kw["input"], "geheim-123")
+
+
+class Eignung(unittest.TestCase):
+    def a(self, name, fix=""):
+        return dict(item=dict(name=name, fix=fix))
+
+    def test_systembausteine_sind_ausgeschlossen(self):
+        for n in ("pam", "systemd", "openssl", "libxml2", "coreutils", "perl", "linux-lts", "nvidia-utils"):
+            self.assertFalse(repair.eligible(self.a(n))[0], n)
+
+    def test_harmlose_pakete_sind_erlaubt(self):
+        for n in ("exim", "nginx", "wget", "cpio", "postgresql", "openvpn", "libtiff"):
+            self.assertTrue(repair.eligible(self.a(n))[0], n)
+
+    def test_mit_fix_ist_nichts_zu_reparieren(self):
+        self.assertFalse(repair.eligible(self.a("wget", fix="1.2"))[0])
+
+    def test_unsauberer_name(self):
+        self.assertFalse(repair.eligible(self.a("x; rm -rf ~"))[0])
+
+
+class Versionen(unittest.TestCase):
+    def test_cachyos_zusatz_wird_abgeschnitten(self):
+        self.assertEqual(repair.split_version("2.15-3.1"), ("", "2.15", "3"))
+        self.assertEqual(repair.split_version("1:2.3.0-1.1"), ("1", "2.3.0", "1"))
+
+    def test_tag_kandidaten(self):
+        self.assertEqual(repair.tag_candidates("", "2.15", "3"), ["2.15-3"])
+        self.assertEqual(repair.tag_candidates("1", "2.3.0", "1")[-1], "2.3.0-1")
+
+
+class Upstream(unittest.TestCase):
+    def test_nur_commit_adressen_grosser_anbieter(self):
+        refs = ["https://github.com/gnu/cpio/commit/abc1234def", "https://evil.example/x/y/commit/abc1234",
+                "https://github.com/a/b/issues/5", "https://gitlab.com/g/p/-/commit/0123456789abcdef0123456789abcdef01234567#note",
+                "http://github.com/a/b/commit/abc1234", "https://github.com/a/b/commit/abc1234def"]
+        self.assertEqual(repair.upstream_patch_urls(refs),
+                         ["https://github.com/gnu/cpio/commit/abc1234def.patch",
+                          "https://gitlab.com/g/p/-/commit/0123456789abcdef0123456789abcdef01234567.patch",
+                          "https://github.com/a/b/commit/abc1234def.patch"])
+
+    def test_meldungen_mit_verweisen(self):
+        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", severity="Medium", type="x", affected="2.15-3", issues=["CVE-1"]),
+                dict(name="AVG-2", packages=["cpio"], status="Fixed"), dict(name="AVG-3", packages=["wget"], status="Vulnerable")]
+        a = repair.advisories("cpio", data, fetch=lambda u: '{"references": ["https://x.org/a", 5]}')
+        self.assertEqual([x["avg"] for x in a], ["AVG-1"])
+        self.assertEqual(a[0]["refs"], ["https://x.org/a"])
+
+    def test_installierte_version_neuer_als_betroffene(self):
+        self.assertTrue(repair.installed_newer("2.15-3.1", "2.13-2"))
+        self.assertFalse(repair.installed_newer("2.13-2", "2.13-2"))
+        self.assertFalse(repair.installed_newer("2.12-1", "2.13-2"))
+        self.assertFalse(repair.installed_newer("", "2.13-2"))
+
+    def test_meldung_ist_nur_veraltet_ohne_fix_und_mit_neuerer_version(self):
+        data = [dict(name="AVG-1", packages=["cpio"], status="Vulnerable", affected="2.13-2", fixed=None, issues=["CVE-1"])]
+        a = repair.advisories("cpio", data, fetch=lambda u: "{}", installed="2.15-3.1")
+        self.assertTrue(a[0]["newer"])
+        self.assertFalse(repair.advisories("cpio", data, fetch=lambda u: "{}", installed="2.12-1")[0]["newer"])
+        self.assertIn("NEWER", repair.advisory_text("cpio", "2.15-3.1", a))
+
+    def test_nur_https_wird_geladen(self):
+        with self.assertRaises(repair.Fehler):
+            repair.fetch_text("http://example.com/x")
+
+
+class KiAntworten(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "src").mkdir()
+        (self.d / "src" / "a.c").write_text("int f(char *s) {\n    char b[8];\n    strcpy(b, s);\n    return 0;\n}\n")
+        (self.d / "src" / "b.c").write_text("x\n")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
+
+    def test_dateiwahl_nur_innerhalb_des_quelltexts(self):
+        t = '{"files": ["src/a.c", "../../etc/passwd", "/etc/passwd", "src/gibtsnicht.c", "src/a.c (1 KB)"]}'
+        self.assertEqual([p.name for p in repair.parse_files("Hier: " + t, self.d)], ["a.c"])
+
+    def test_dateiwahl_mit_muell_antwort(self):
+        self.assertEqual(repair.parse_files("keine Ahnung", self.d), [])
+        self.assertEqual(repair.parse_files('{"files": "src/a.c"}', self.d), [])
+
+    def test_diff_aus_codeblock_und_no_fix(self):
+        diff = "--- a/src/a.c\n+++ b/src/a.c\n@@ -3 +3 @@\n-    strcpy(b, s);\n+    strncpy(b, s, 7);\n"
+        self.assertEqual(repair.extract_diff("Klar:\n```diff\n" + diff + "```\n"), diff)
+        self.assertIsNone(repair.extract_diff("NO_FIX weil nichts zu sehen ist"))
+        self.assertIsNone(repair.extract_diff("irgendein Text"))
+
+    def test_diff_grenzen(self):
+        gut = "--- a/src/a.c\n+++ b/src/a.c\n@@ -1 +1 @@\n-a\n+b\n"
+        self.assertEqual(repair.check_diff(gut, self.d), "")
+        self.assertTrue(repair.check_diff("--- a/x\n+++ b/../../etc/passwd\n@@ -1 +1 @@\n-a\n+b\n", self.d))
+        self.assertTrue(repair.check_diff("--- a/PKGBUILD\n+++ b/PKGBUILD\n@@ -1 +1 @@\n-a\n+b\n", self.d))
+        self.assertTrue(repair.check_diff("--- /dev/null\n+++ /dev/null\n", self.d))
+        viele = "".join(f"--- a/f{i}.c\n+++ b/f{i}.c\n@@ -1 +1 @@\n-a\n+b\n" for i in range(9))
+        self.assertTrue(repair.check_diff(viele, self.d))
+        riesig = "--- a/src/a.c\n+++ b/src/a.c\n@@ -1 +1 @@\n" + "-a\n" * 300 + "+b\n" * 300
+        self.assertTrue(repair.check_diff(riesig, self.d))
+
+    def test_patch_probeweise_und_echt(self):
+        diff = "--- a/src/a.c\n+++ b/src/a.c\n@@ -1,5 +1,5 @@\n int f(char *s) {\n     char b[8];\n-    strcpy(b, s);\n+    strncpy(b, s, 7);\n     return 0;\n }\n"
+        ok, _ = repair.try_patch(self.d, diff)
+        self.assertTrue(ok)
+        self.assertIn("strcpy", (self.d / "src" / "a.c").read_text())        # Probelauf ändert nichts
+        ok, _ = repair.try_patch(self.d, diff, apply=True)
+        self.assertTrue(ok)
+        self.assertIn("strncpy", (self.d / "src" / "a.c").read_text())
+        self.assertFalse((self.d / ".sysupdate-fix.patch").exists())
+
+    def test_falscher_kontext_scheitert(self):
+        diff = "--- a/src/a.c\n+++ b/src/a.c\n@@ -1,3 +1,3 @@\n gibt es nicht\n-auch nicht\n+neu\n so nicht\n"
+        self.assertFalse(repair.try_patch(self.d, diff)[0])
+
+    def test_dateibaum_ohne_tests(self):
+        (self.d / "tests").mkdir()
+        (self.d / "tests" / "t.c").write_text("x")
+        baum = repair.file_tree(self.d)
+        self.assertTrue(any(z.startswith("src/a.c") for z in baum))
+        self.assertFalse(any(z.startswith("tests/") for z in baum))
+
+
+class Merken(unittest.TestCase):
+    def test_marker_gilt_nur_bei_gleicher_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Path(d) / "m.json"
+            repair.mark("cpio", "2.15-3.1", "KI-Patch", "Claude-Abo", "/tmp/x.pkg.tar.zst", marker=m)
+            with mock.patch.object(repair, "installed_version", return_value="2.15-3.1"):
+                self.assertEqual(repair.marked("cpio", marker=m)["source"], "KI-Patch")
+            with mock.patch.object(repair, "installed_version", return_value="2.15-4"):
+                self.assertIsNone(repair.marked("cpio", marker=m))
+
+    def test_installationsbefehl_mit_schnappschuss(self):
+        with mock.patch.object(repair.shutil, "which", return_value="/usr/bin/snapper"):
+            c = repair.install_command("/tmp/a b.pkg.tar.zst", "cpio")
+        self.assertIn("snapper", c)
+        self.assertTrue(c.endswith("sudo pacman -U '/tmp/a b.pkg.tar.zst'"))
+        with mock.patch.object(repair.shutil, "which", return_value=None):
+            self.assertTrue(repair.install_command("/tmp/a", "cpio").startswith("sudo pacman -U"))
+
+
+if __name__ == "__main__":
+    unittest.main()

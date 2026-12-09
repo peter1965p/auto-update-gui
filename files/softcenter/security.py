@@ -1,14 +1,12 @@
 """Sicherheit: Paket-Details, Dienste und Ports, Angaben des Arch-Sicherheitsteams und der Beheben-Plan.
 
-„Beheben“ heißt: ein vorhandenes Update einspielen und, wo es keinen Fix gibt, die Gefahr verringern (unnötige Dienste
-stoppen, unnötige Pakete entfernen). Entwicklungsstände (<name>-git aus dem AUR) baut das Tool nie von selbst: Sie sind nur
-eine Auswahl, die du einzeln ankreuzt, nie vorangekreuzt, nur für Pakete, die niemand braucht und die nicht geschützt sind.
-paru zeigt dann vor dem Bauen das PKGBUILD zur Prüfung. Jede Maßnahme wird einzeln mit Begründung gezeigt und läuft erst nach
-Bestätigung im Terminal."""
+„Beheben“ heißt: ein vorhandenes Update einspielen oder – wo es keinen Fix gibt – das Paket mit einer KI reparieren
+(Quelltext holen, Fix schreiben lassen, bauen, nach deiner Freigabe installieren; siehe repair.py). Daneben bleiben Maßnahmen,
+die die Gefahr verringern (unnötige Dienste stoppen, unnötige Pakete entfernen); entfernt wird nie von selbst, nie vorangekreuzt.
+Jede Maßnahme wird einzeln mit Begründung gezeigt und läuft erst nach Bestätigung im Terminal."""
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import urllib.parse
@@ -16,11 +14,11 @@ import urllib.request
 from datetime import datetime
 
 from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PyQt6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                              QVBoxLayout, QWidget)
 
-from . import backend
-from .common import Card, make_label, separator, set_state, sh
+from . import backend, repair
+from .common import Card, OptionRow, make_label, separator, set_state, sh
 
 SEV_DE = {"critical": "kritisch", "high": "hoch", "medium": "mittel", "low": "niedrig"}
 TRACKER_URL = "https://security.archlinux.org/issues/all.json"
@@ -132,45 +130,7 @@ def tracker_entries(data, name):
     return [r for r in data if name in r.get("packages", []) and r.get("status") == "Vulnerable"]
 
 
-AUR_RPC = "https://aur.archlinux.org/rpc/v5/info"
 PKG_NAME = re.compile(r"^[a-z0-9@._+-]+$")
-
-
-def parse_aur_dev(data):
-    """Antwort der AUR-Schnittstelle -> {Paketname: Angaben zum Entwicklungsstand <name>-git}."""
-    res = {}
-    for r in (data.get("results", []) if isinstance(data, dict) else []):
-        n = str(r.get("Name", ""))
-        if n.endswith("-git") and PKG_NAME.match(n):
-            res[n[:-4]] = dict(pkg=n, version=str(r.get("Version", "")), maintainer=r.get("Maintainer") or "verwaist",
-                               votes=int(r.get("NumVotes") or 0), modified=int(r.get("LastModified") or 0),
-                               outdated=bool(r.get("OutOfDate")))
-    return res
-
-
-def aur_dev_info(names, timeout=8):
-    """Fragt das AUR, ob es zu den Paketen einen Entwicklungsstand (<name>-git) gibt.
-    Rückgabe: {name: Angaben}, oder None, wenn das AUR nicht erreichbar ist (dann wird nichts angeboten)."""
-    names = [n for n in names if PKG_NAME.match(n)]
-    if not names:
-        return {}
-    query = "&".join("arg[]=" + urllib.parse.quote(n + "-git") for n in names)
-    try:
-        with urllib.request.urlopen(f"{AUR_RPC}?{query}", timeout=timeout) as r:
-            return parse_aur_dev(json.load(r))
-    except Exception:
-        return None
-
-
-def dev_detail(name, d):
-    """Begründung und Warnung zu einem Entwicklungsstand."""
-    stand = datetime.fromtimestamp(d["modified"]).strftime("%d.%m.%Y") if d["modified"] else "unbekannt"
-    alt = d["modified"] and time.time() - d["modified"] > 365 * 86400
-    return ("Entwicklungsstand aus dem AUR-Paket %s (Betreuer: %s, zuletzt geändert %s%s, %d Stimmen%s). Er wird aus dem Quelltext "
-            "gebaut und ersetzt „%s“. Das ist fremder Code: Nur ankreuzen, wenn du dem Betreuer vertraust. paru zeigt vor dem "
-            "Bauen das PKGBUILD zur Prüfung. Ob die Lücke dort schon behoben ist, prüft das Tool nicht."
-            % (d["pkg"], d["maintainer"], stand, " – seit über einem Jahr nicht mehr angefasst" if alt else "", d["votes"],
-               ", als veraltet markiert" if d["outdated"] else "", name))
 
 
 def cve_links(cves, limit=8):
@@ -207,15 +167,14 @@ def assess(item):
                                  cmd="sudo systemctl disable --now " + " ".join(unit_list)))
     elif svcs:      # Dienst vorhanden, aber aus und deaktiviert
         a["note"] = "Der Dienst %s ist aus und beim Start deaktiviert, niemand braucht das Paket." % ", ".join(unit_list)
-        rec = info["explicit"] and not info["optional"]
-        a["actions"].append(dict(key="remove:" + name, kind="remove", pkg=name, checked=rec,
+        a["actions"].append(dict(key="remove:" + name, kind="remove", pkg=name, checked=False,
                                  title="Paket „%s“ entfernen" % name,
-                                 detail="Niemand braucht es und der Dienst läuft nicht." + (" Empfohlen." if rec else ""),
+                                 detail="Niemand braucht es und der Dienst läuft nicht.",
                                  cmd=None))
     else:
         a["note"] = "Niemand braucht dieses Paket."
         orphan = not info["explicit"] and not info["optional"]
-        a["actions"].append(dict(key="remove:" + name, kind="remove", pkg=name, checked=orphan,
+        a["actions"].append(dict(key="remove:" + name, kind="remove", pkg=name, checked=False,
                                  title="Paket „%s“ entfernen" % name,
                                  detail=("Verwaiste Abhängigkeit – kann weg." if orphan else
                                          "Du hast es selbst installiert%s – nur entfernen, wenn du es nicht mehr nutzt."
@@ -225,19 +184,8 @@ def assess(item):
     return a
 
 
-def dev_candidates(assessments):
-    """Namen der Pakete, für die ein Entwicklungsstand überhaupt in Frage kommt: ohne Fix, nicht geschützt, von niemandem
-    gebraucht und ohne laufenden oder eingeschalteten Dienst (ein Entwicklungsstand kann z. B. Daten eines Datenbankservers
-    unbrauchbar machen)."""
-    def live(a):
-        return any(s.get("active") == "active" or s.get("enabled") == "enabled" for s in a.get("services", []))
-    return [a["item"]["name"] for a in assessments
-            if not a["item"]["fix"] and not a["protected"] and not a["needed"] and not live(a)]
-
-
-def build_plan(items, assessments=None, dev=None):
-    """Alle Maßnahmen für die verwundbaren Pakete. Rückgabe: (Maßnahmen, Bewertungen).
-    dev: Ergebnis von aur_dev_info() für dev_candidates(); None heißt „nicht geprüft“, dann gibt es keine Entwicklungsstände."""
+def build_plan(items, assessments=None):
+    """Alle Maßnahmen für die verwundbaren Pakete. Rückgabe: (Maßnahmen, Bewertungen). Entfernen ist nie vorangekreuzt."""
     assessments = assessments or [assess(i) for i in items]
     actions = []
     fixable = [a for a in assessments if a["item"]["fix"]]
@@ -259,16 +207,6 @@ def build_plan(items, assessments=None, dev=None):
             extra = [t for t in targets if t != x["pkg"]]
             if extra:
                 x["detail"] += " Mit entfernt würden: " + ", ".join(extra[:6])
-    # Entwicklungsstände: nur auf Wunsch (nie vorangekreuzt), nur wo sie in Frage kommen und paru da ist
-    for name in dev_candidates(assessments):
-        d = (dev or {}).get(name)
-        if not d:
-            continue
-        x = dict(key="dev:" + name, kind="dev", pkg=name, checked=False, cmd=None, detail=dev_detail(name, d),
-                 title="Entwicklungsstand „%s“ aus dem AUR bauen (ersetzt %s)" % (d["pkg"], name))
-        if not shutil.which("paru"):
-            x["blocked"] = "paru ist nicht installiert"
-        actions.append(x)
     return actions, assessments
 
 
@@ -282,13 +220,9 @@ def plan_command(actions, selected):
     for a in chosen:
         if a["kind"] == "stop":
             parts.append(a["cmd"])
-    devs = [a["pkg"] for a in chosen if a["kind"] == "dev" and PKG_NAME.match(a["pkg"])]
-    # Was durch einen Entwicklungsstand ersetzt wird, wird nicht zusätzlich entfernt
-    rem = [a["pkg"] for a in chosen if a["kind"] == "remove" and a["pkg"] not in devs]
+    rem = [a["pkg"] for a in chosen if a["kind"] == "remove" and PKG_NAME.match(a["pkg"])]
     if rem:
         parts.append("sudo pacman -Rns " + " ".join(rem))
-    if devs:
-        parts.append("paru -S " + " ".join(p + "-git" for p in devs))
     return " && ".join(parts)
 
 
@@ -413,7 +347,7 @@ class DetailDialog(QDialog):
 class FixPlanDialog(QDialog):
     """„Beheben“: zeigt jede mögliche Maßnahme mit Begründung zum Ankreuzen; ausgeführt wird im Terminal."""
 
-    def __init__(self, parent, actions, assessments, host, dev_checked=True):
+    def __init__(self, parent, actions, assessments, host):
         super().__init__(parent)
         self.host, self.actions = host, actions
         self.setObjectName("root")
@@ -422,11 +356,9 @@ class FixPlanDialog(QDialog):
         outer, lay = _scroll_body(self)
         lay.addWidget(make_label("Beheben und Gefahr verringern", "h1"))
         lay.addWidget(make_label("Das Tool spielt vorhandene Updates ein und schlägt sonst Maßnahmen vor, die das Risiko senken. "
-                                 "Entwicklungsstände aus dem AUR (fremder Code, aus dem Quelltext gebaut) gibt es nur als Angebot "
-                                 "und sind nie vorangekreuzt. Kreuze an, was passieren soll – du siehst den Befehl, bevor etwas läuft.",
+                                 "Pakete ohne Fix lassen sich in der Übersicht mit „Reparieren“ von einer KI beheben, statt sie zu entfernen. "
+                                 "Schalte ein, was passieren soll – du siehst den Befehl, bevor etwas läuft.",
                                  "desc", True))
-        if not dev_checked:
-            lay.addWidget(make_label("Das AUR war nicht erreichbar: Entwicklungsstände wurden nicht geprüft.", "muted", True))
         self.boxes = {}
         c = Card("Maßnahmen")
         lay.addWidget(c)
@@ -436,21 +368,19 @@ class FixPlanDialog(QDialog):
         for i, a in enumerate(actions):
             if i:
                 c.lay.addWidget(separator())
-            cb = QCheckBox(a["title"])
+            row = OptionRow(a["title"], ("Nicht möglich: " + a["blocked"]) if a.get("blocked") else a["detail"])
+            cb = row.toggle
             cb.setChecked(a["checked"] and not a.get("blocked"))
             cb.setEnabled(not a.get("blocked"))
-            cb.toggled.connect(lambda on, k=a["key"]: self.exclusive(k, on))
             cb.toggled.connect(self.refresh)
             self.boxes[a["key"]] = cb
-            c.lay.addWidget(cb)
-            c.lay.addWidget(make_label(a.get("blocked") and "Nicht möglich: " + a["blocked"] or a["detail"],
-                                       "warnText" if a.get("blocked") else "desc", True))
+            c.lay.addWidget(row)
         rest = [x for x in assessments if not x["actions"] and not x["item"]["fix"]]
         if rest:
             c = Card("Nichts zu tun (Systembausteine)")
             lay.addWidget(c)
-            c.lay.addWidget(make_label("Diese %d Pakete brauchen andere Programme; sie lassen sich nicht entfernen. Sobald ein Fix erscheint, "
-                                       "kommt er mit dem normalen Update: %s" % (len(rest), ", ".join(x["item"]["name"] for x in rest[:12]) +
+            c.lay.addWidget(make_label("Diese %d Pakete brauchen andere Programme oder gehören zum System; entfernen geht nicht. Wo es erlaubt ist, "
+                                       "lassen sie sich in der Übersicht mit „Reparieren“ beheben, sonst kommt der Fix mit dem normalen Update: %s" % (len(rest), ", ".join(x["item"]["name"] for x in rest[:12]) +
                                                                                  (" …" if len(rest) > 12 else "")), "desc", True))
         self.cmd_label = make_label("", "mono", True)
         lay.addWidget(self.cmd_label)
@@ -465,13 +395,6 @@ class FixPlanDialog(QDialog):
         self.go.clicked.connect(self.execute)
         row.addWidget(self.go)
         self.refresh()
-
-    def exclusive(self, key, on):
-        """Entfernen und Entwicklungsstand desselben Pakets schließen sich aus."""
-        kind, _, pkg = key.partition(":")
-        other = {"remove": "dev:", "dev": "remove:"}.get(kind)
-        if on and other and other + pkg in self.boxes:
-            self.boxes[other + pkg].setChecked(False)
 
     def selected(self):
         return {k for k, cb in self.boxes.items() if cb.isChecked()}
@@ -506,7 +429,7 @@ class SecurityDialog(QDialog):
         fix = [i for i in items if i["fix"]]
         lay.addWidget(make_label(
             ("⚠ %d Paket%s mit verfügbarem Fix – bitte aktualisieren. " % (len(fix), "e" if len(fix) != 1 else "") if fix else "")
-            + "%d Pakete haben bekannte Lücken. Wähle ein Paket für Details; „Beheben“ zeigt, was sich tun lässt." % len(items), "muted", True))
+            + "%d Pakete haben bekannte Lücken. Wähle ein Paket für Details; „Reparieren“ lässt eine KI den Fehler beheben, „Beheben“ zeigt weitere Maßnahmen." % len(items), "muted", True))
         self.assessments = [assess(i) for i in items]       # fragt pacman und systemd ab (wenige Sekunden)
         c = Card("Betroffene Pakete")
         lay.addWidget(c)
@@ -523,6 +446,11 @@ class SecurityDialog(QDialog):
             col.addWidget(make_label("%s · %s · %s" % (a["role"], "Fix " + it["fix"] if it["fix"] else "kein Fix",
                                                        "gebraucht von %d" % a["needed"] if a["needed"] else "von niemandem gebraucht"), "desc", True))
             row.addLayout(col, 1)
+            ok, _why = repair.eligible(a)
+            if ok:
+                rb = QPushButton("Reparieren …")
+                rb.clicked.connect(lambda _=False, x=a: self.repair(x))
+                row.addWidget(rb, 0, Qt.AlignmentFlag.AlignVCenter)
             b = QPushButton("Details")
             b.clicked.connect(lambda _=False, x=a: DetailDialog(self, x, page.host).exec())
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -538,11 +466,14 @@ class SecurityDialog(QDialog):
         fixb.clicked.connect(self.fix)
         row.addWidget(fixb)
 
+    def repair(self, a):
+        from .repair_ui import RepairDialog      # erst hier: repair_ui importiert dieses Modul
+        RepairDialog(self, a, self.page.host).exec()
+
     def fix(self):
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # fragt das AUR (wenige Sekunden) und prüft Entfernen
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # prüft das Entfernen (wenige Sekunden)
         try:
-            dev = aur_dev_info(dev_candidates(self.assessments))
-            actions, assessments = build_plan(self.items, self.assessments, dev)
+            actions, assessments = build_plan(self.items, self.assessments)
         finally:
             QApplication.restoreOverrideCursor()
-        FixPlanDialog(self, actions, assessments, self.page.host, dev_checked=dev is not None).exec()
+        FixPlanDialog(self, actions, assessments, self.page.host).exec()
