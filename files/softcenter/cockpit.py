@@ -246,7 +246,7 @@ class FortschrittsBalken(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(26)
+        self.setFixedHeight(18)
         self.lo, self.hi, self.val, self.shown, self.mode = 0, 100, 0, 0.0, "ready"
         self.t0 = time.monotonic()
         self.tm = QTimer(self)
@@ -288,10 +288,20 @@ class FortschrittsBalken(QWidget):
         if self.mode == "run":
             self.update()
 
+    SPUR_HOEHE = 8
+    TEXT_BREITE = 64
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
+        text = self.TEXTE[self.mode]
+        if self.mode == "run" and not self.indeterminate():
+            text = f"{int(self.shown * 100)} %"
+        gesamt_w, gesamt_h = self.width(), self.height()
+        w = max(40, gesamt_w - self.TEXT_BREITE)
+        h = self.SPUR_HOEHE
+        y0 = (gesamt_h - h) / 2
+        p.translate(0, y0)
         spur = QRectF(0.5, 0.5, w - 1, h - 1)
         p.setPen(QPen(QColor(STEELBLUE).darker(160), 1))
         p.setBrush(QColor(0, 0, 0, 70))
@@ -312,16 +322,15 @@ class FortschrittsBalken(QWidget):
             else:
                 p.drawRect(QRectF(0, 0, max(h, w * self.shown), h))
         p.setClipping(False)
-        text = self.TEXTE[self.mode]
-        if self.mode == "run" and not self.indeterminate():
-            text = f"{int(self.shown * 100)} %"
+        p.translate(0, -y0)
         if text:
             f = p.font()
             f.setPixelSize(12)
             f.setBold(True)
             p.setFont(f)
-            p.setPen(QColor("white"))
-            p.drawText(spur, Qt.AlignmentFlag.AlignCenter, text)
+            p.setPen(self.palette().color(self.palette().ColorRole.WindowText))
+            p.drawText(QRectF(w + 8, 0, gesamt_w - w - 8, gesamt_h),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 
     @staticmethod
     def _rund(r):
