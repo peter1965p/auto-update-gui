@@ -114,6 +114,51 @@ class ProxmoxTest(unittest.TestCase):
         with self.assertRaises(proxmox.ProxmoxFehler):
             proxmox.Client("pve.local", 8006, "root@pam!t", "g", "", verbinden=Verb).version()
 
+    def test_vertrautes_zertifikat_braucht_keinen_fingerabdruck(self):
+        import ssl as _ssl
+
+        class Antwort:
+            status = 200
+            def read(self): return b'{"data": {"version": "9.2"}}'
+
+        class Vertraut:
+            def connect(self): pass
+            def close(self): pass
+            def request(self, *a, **k): pass
+            def getresponse(self): return Antwort()
+
+        class Unvertraut(Vertraut):
+            class sock:
+                @staticmethod
+                def getpeercert(_): return b"selbst-ausgestellt"
+
+        class NichtVertraut(Vertraut):
+            def connect(self): raise _ssl.SSLCertVerificationError("unbekannte CA")
+
+        # CA-signiert: kein Fingerabdruck nötig, auch ein alter gespeicherter stört nicht
+        for fp in ("", "AA:BB"):
+            c = proxmox.Client("pve.local", 8006, "root@pam!t", "g", fp, verbinden=Unvertraut, verbinden_vertraut=Vertraut)
+            self.assertEqual(c.version(), "9.2")
+        # Prüfung scheitert: es gilt der Fingerabdruck wie bisher
+        c = proxmox.Client("pve.local", 8006, "root@pam!t", "g", "AA:BB", verbinden=Unvertraut, verbinden_vertraut=NichtVertraut)
+        with self.assertRaises(proxmox.ProxmoxFehler) as e:
+            c.version()
+        self.assertIn("Zertifikat", str(e.exception))
+        import hashlib
+        h = hashlib.sha256(b"selbst-ausgestellt").hexdigest().upper()
+        passt = ":".join(h[i:i + 2] for i in range(0, len(h), 2))
+        c = proxmox.Client("pve.local", 8006, "root@pam!t", "g", passt, verbinden=Unvertraut, verbinden_vertraut=NichtVertraut)
+        Unvertraut.connect = lambda self: None
+        Unvertraut.request = Vertraut.request
+        Unvertraut.getresponse = Vertraut.getresponse
+        self.assertEqual(c.version(), "9.2")
+
+    def test_kontext_prueft_nur_auf_wunsch(self):
+        import ssl as _ssl
+        self.assertEqual(proxmox._kontext().verify_mode, _ssl.CERT_NONE)
+        k = proxmox._kontext(True)
+        self.assertEqual((k.verify_mode, k.check_hostname), (_ssl.CERT_REQUIRED, True))
+
     def test_links_und_formate(self):
         self.assertTrue(proxmox.instanz_link("h", 8006, "lxc", 100).startswith("https://h:8006/#v1:0:=lxc%2F100"))
         self.assertEqual(proxmox.dauer(0), "aus")

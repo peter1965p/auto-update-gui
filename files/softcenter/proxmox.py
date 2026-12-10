@@ -1,7 +1,9 @@
 """Proxmox VE über die API (ohne Fenster, dadurch prüfbar).
 
-Zugang per API-Token (nie das Passwort). Das Zertifikat von Proxmox ist meist selbst ausgestellt: Beim ersten Verbinden
-merkt sich das Tool seinen Fingerabdruck (nach Rückfrage); ändert er sich später, wird die Verbindung abgelehnt."""
+Zugang per API-Token (nie das Passwort). Ist das Zertifikat von Proxmox von einer CA signiert, der das System vertraut
+(z. B. Let's Encrypt oder die eigene Heimnetz-CA), wird es normal geprüft (Kette und Hostname). Ist es selbst ausgestellt,
+merkt sich das Tool beim ersten Verbinden seinen Fingerabdruck (nach Rückfrage); ändert er sich später, wird die Verbindung
+abgelehnt."""
 import hashlib
 import http.client
 import json
@@ -22,11 +24,23 @@ class ProxmoxFehler(Exception):
     pass
 
 
-def _kontext():
+def _kontext(pruefen=False):
+    """pruefen=True: normale Prüfung gegen die Zertifikate des Systems. Sonst ungeprüft (dann gilt der Fingerabdruck)."""
+    if pruefen:
+        return ssl.create_default_context()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+def vertraut(host, port=8006, timeout=6):
+    """True, wenn das Server-Zertifikat von einer dem System vertrauten CA stammt und zum Namen passt."""
+    try:
+        with socket.create_connection((host, port), timeout) as s, _kontext(True).wrap_socket(s, server_hostname=host):
+            return True
+    except (OSError, ssl.SSLError):
+        return False
 
 
 def fingerabdruck(host, port=8006, timeout=6):
@@ -52,22 +66,39 @@ def pruefen(host, port, token_id=None):
 
 
 class Client:
-    def __init__(self, host, port, token_id, secret, fingerabdruck_soll, timeout=8, verbinden=None):
+    def __init__(self, host, port, token_id, secret, fingerabdruck_soll, timeout=8, verbinden=None, verbinden_vertraut=None):
         if pruefen(host, port, token_id):
             raise ProxmoxFehler(" ".join(pruefen(host, port, token_id)))
         self.host, self.port, self.token_id, self.secret = host, port, token_id, secret
         self.soll, self.timeout = (fingerabdruck_soll or "").upper(), timeout
         self._verbinden = verbinden or (lambda: http.client.HTTPSConnection(host, port, timeout=timeout, context=_kontext()))
+        # Von Hand eingesetzte Verbindung (Tests): keine Vertrauensprüfung, außer sie wird mitgegeben.
+        self._vertraut = verbinden_vertraut or (None if verbinden else
+                                                 (lambda: http.client.HTTPSConnection(host, port, timeout=timeout, context=_kontext(True))))
+
+    def _oeffnen(self):
+        """(Verbindung, geprüft). Zuerst die normale Prüfung; scheitert nur sie am Zertifikat, gilt der Fingerabdruck."""
+        if self._vertraut:
+            conn = self._vertraut()
+            try:
+                conn.connect()
+                return conn, True
+            except ssl.SSLCertVerificationError:
+                conn.close()
+        conn = self._verbinden()
+        conn.connect()
+        return conn, False
 
     def anfrage(self, methode, pfad, daten=None):
-        conn = self._verbinden()
+        conn = None
         try:
-            conn.connect()
-            der = conn.sock.getpeercert(True)
-            h = hashlib.sha256(der).hexdigest().upper()
-            ist = ":".join(h[i:i + 2] for i in range(0, len(h), 2))
-            if not self.soll or ist != self.soll:
-                raise ProxmoxFehler("Das Zertifikat des Servers hat sich geändert. Verbinde den Server neu, wenn du das erwartest.")
+            conn, geprueft = self._oeffnen()
+            if not geprueft:
+                der = conn.sock.getpeercert(True)
+                h = hashlib.sha256(der).hexdigest().upper()
+                ist = ":".join(h[i:i + 2] for i in range(0, len(h), 2))
+                if not self.soll or ist != self.soll:
+                    raise ProxmoxFehler("Das Zertifikat des Servers hat sich geändert. Verbinde den Server neu, wenn du das erwartest.")
             kopf = {"Authorization": f"PVEAPIToken={self.token_id}={self.secret}", "Accept": "application/json"}
             body = None
             if daten is not None:
@@ -81,7 +112,8 @@ class Client:
         except (OSError, ssl.SSLError, http.client.HTTPException) as e:
             raise ProxmoxFehler(f"Server antwortet nicht ({e.__class__.__name__})") from e
         finally:
-            conn.close()
+            if conn:
+                conn.close()
         if r.status in (401, 403):
             raise ProxmoxFehler("Zugang abgelehnt: Token oder Rechte prüfen.")
         if r.status >= 400:

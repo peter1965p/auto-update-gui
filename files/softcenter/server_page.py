@@ -102,7 +102,7 @@ class ServerDialog(QDialog):
             self.meldung.setText(str(e))
             self.ok.setEnabled(True)
             return
-        if QMessageBox.question(self, "Zertifikat vertrauen?",
+        if not proxmox.vertraut(f["host"], port) and QMessageBox.question(self, "Zertifikat vertrauen?",
                                 f"Der Server stellt sich mit diesem Fingerabdruck vor:\n\n{fp}\n\n"
                                 "Vergleiche ihn mit Proxmox (Knoten → System → Zertifikate). Stimmt er, merkt sich das Tool ihn; "
                                 "ändert er sich später, wird die Verbindung abgelehnt.") != QMessageBox.StandardButton.Yes:
