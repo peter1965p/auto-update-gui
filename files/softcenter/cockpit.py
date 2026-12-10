@@ -9,7 +9,7 @@ from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
-from .common import make_label, repolish, set_state
+from .common import PunktBadge, make_label, repolish, set_state
 
 # Farbe des Punktes je Zustand: (dunkel, hell) – dazwischen pulsiert er
 PUNKT = {"on": ((10, 70, 12), (57, 255, 20)), "run": ((10, 70, 12), (57, 255, 20)),
@@ -81,9 +81,7 @@ class SchrittChip(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 8, 14, 8)
         lay.setSpacing(10)
-        self.badge = make_label(self.nummer, "badge")
-        self.badge.setFixedSize(28, 28)
-        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge = PunktBadge(self.nummer)
         lay.addWidget(self.badge)
         col = QVBoxLayout()
         col.setSpacing(0)

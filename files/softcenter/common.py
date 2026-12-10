@@ -3,14 +3,14 @@ import html, json, math, os, re, shutil, subprocess, sys, time
 from collections import Counter
 from datetime import datetime as DT
 from types import SimpleNamespace
-from PyQt6.QtCore import (QEasingCurve, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QTime,
+from PyQt6.QtCore import (QEasingCurve, QEvent, QDateTime, QLocale, QPointF, QProcess, QRectF, QSettings, Qt, QTime,
     QTimer, QVariantAnimation, pyqtSignal)
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QFontMetrics, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSizePolicy, QSystemTrayIcon, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
-VERSION = "6.0.3"
+VERSION = "6.0.4"
 SPENDEN_URL = "https://github.com/sponsors/peter1965p"   # https-Adresse der Spendenseite; ohne Adresse bleibt der Knopf unsichtbar
 REPO = "peter1965p/auto-update-gui"
 CONF = "/etc/auto-update.conf"
@@ -159,11 +159,6 @@ def make_qss(t):
     QFrame#schritt[state="active"] {{ border: 1px solid {t['accent']}; }}
     QFrame#schritt[state="failed"] {{ border: 1px solid {t['err']}; }}
     QLabel#schrittTitel {{ font-family: monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: {t['muted']}; background: transparent; }}
-    QLabel#badge {{ border-radius: 17px; font-weight: 700; font-size: 14px;
-                   background: {t['hover']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
-    QLabel#badge[state="active"] {{ background: {t['accent']}; color: white; border: none; }}
-    QLabel#badge[state="done"]   {{ background: {t['ok']}; color: white; border: none; }}
-    QLabel#badge[state="failed"] {{ background: {t['err']}; color: white; border: none; }}
     QLabel#detail {{ font-size: 12px; color: {t['text']}; }}
     QLabel#detail[state="active"] {{ color: {t['accent']}; font-weight: 600; }}
     QLabel#detail[state="failed"] {{ color: {t['err']}; }}
@@ -307,6 +302,88 @@ def make_label(text="", name=None, wrap=False):
 
 def set_state(w, state):
     w.setProperty("state", state); repolish(w)
+
+class PunktBadge(QWidget):
+    """Runder Schritt-Punkt mit kleiner Animation. Wird wie das frühere Label benutzt:
+    setText(Zeichen) und set_state(punkt, "idle" | "active" | "done" | "failed" | "off").
+      aktiv   : weißer Punkt atmet, ein Ring läuft immer wieder nach außen
+      fertig  : (nur beim Wechsel von „aktiv“) der Haken springt hinein, ein grüner Ring läuft einmal nach außen
+      Fehler  : (nur beim Wechsel von „aktiv“) schüttelt einmal kurz, roter Ring
+    Der Zeitgeber läuft nur, solange etwas zu sehen ist und der Punkt sichtbar ist."""
+    PULS = 1.6          # Sekunden je Puls
+    POP, RING, SCHUETTELN = 0.45, 0.6, 0.5
+    RING_FAKTOR = 0.31  # der Ring wächst bis zum Rand der Fläche (Kreis = 76 % der Fläche)
+
+    def __init__(self, text="", box=34):
+        super().__init__()
+        self._text, self._state, self._t0 = text, "idle", time.monotonic()
+        self._effekt = None                      # (Startzeit, "done" | "failed")
+        self.setFixedSize(box, box)
+        self._timer = QTimer(self); self._timer.setInterval(33); self._timer.timeout.connect(self.update)
+
+    def text(self): return self._text
+
+    def setText(self, text):
+        if text != self._text:
+            self._text = text; self.update()
+
+    def event(self, e):
+        if e.type() == QEvent.Type.DynamicPropertyChange and bytes(e.propertyName()) == b"state":
+            self._setze(self.property("state") or "idle")
+        return super().event(e)
+
+    def _setze(self, state):
+        alt, self._state = self._state, state
+        if state == alt: return                  # jede Abfrage setzt den Zustand neu: nur ein echter Wechsel löst etwas aus
+        self._effekt = (time.monotonic(), state) if alt == "active" and state in ("done", "failed") else None
+        self._wecke(); self.update()
+
+    def _wecke(self):
+        if (self._state == "active" or self._effekt) and self.isVisible(): self._timer.start()
+        else: self._timer.stop()
+
+    def showEvent(self, e): super().showEvent(e); self._wecke()
+    def hideEvent(self, e): super().hideEvent(e); self._timer.stop()
+
+    def paintEvent(self, _):
+        now = time.monotonic(); box = self.width(); d = box * 0.76
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(box / 2, box / 2)
+        farbe = {"active": theme["accent"], "done": theme["ok"], "failed": theme["err"]}.get(self._state)
+        scale, dx, atem = 1.0, 0.0, 1.0
+        ring = None                              # (Farbe, Fortschritt 0..1)
+        if self._effekt:
+            dt = now - self._effekt[0]
+            if dt > max(self.POP, self.RING, self.SCHUETTELN) + 0.05:
+                self._effekt = None; self._wecke()
+            else:
+                if self._effekt[1] == "done": scale = 0.3 + 0.7 * QEasingCurve(QEasingCurve.Type.OutBack).valueForProgress(min(dt / self.POP, 1.0))
+                else: dx = 4.0 * math.sin(dt * 28) * max(0.0, 1 - dt / self.SCHUETTELN)
+                if dt < self.RING: ring = (farbe, dt / self.RING)
+        elif self._state == "active":
+            phase = ((now - self._t0) % self.PULS) / self.PULS
+            ring = (farbe, phase); atem = 1 - 0.28 * (0.5 - 0.5 * math.cos(2 * math.pi * phase))
+        if ring and ring[0]:
+            c = QColor(ring[0]); c.setAlphaF(0.85 * (1 - ring[1]))
+            pen = QPen(c); pen.setWidthF(2.0); p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
+            r = d * (1 + self.RING_FAKTOR * ring[1]) / 2; p.drawEllipse(QPointF(dx, 0), r, r)
+        p.save(); p.translate(dx, 0); p.scale(scale, scale)
+        if farbe:
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(farbe)); p.drawEllipse(QPointF(0, 0), d / 2, d / 2)
+            p.setPen(QColor("white")); p.setBrush(QColor("white"))
+            if self._state == "active":
+                p.setPen(Qt.PenStyle.NoPen); rr = d * 0.17 * atem; p.drawEllipse(QPointF(0, 0), rr, rr)
+            else: self._zeichen(p, d)
+        else:
+            pen = QPen(QColor(theme["border"])); pen.setWidthF(1.0); p.setPen(pen); p.setBrush(QColor(theme["hover"]))
+            p.drawEllipse(QPointF(0, 0), d / 2 - 0.5, d / 2 - 0.5)
+            p.setPen(QColor(theme["muted"])); self._zeichen(p, d)
+        p.restore(); p.end()
+
+    def _zeichen(self, p, d):
+        f = QFont(self.font()); f.setBold(True); f.setPixelSize(max(9, int(d * 0.5))); p.setFont(f)
+        p.drawText(QRectF(-d / 2, -d / 2, d, d), int(Qt.AlignmentFlag.AlignCenter), self._text)
+
 
 class Card(QFrame):
     def __init__(self, title=None, right=None):

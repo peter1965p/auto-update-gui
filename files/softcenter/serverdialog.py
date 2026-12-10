@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QL
                              QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from . import serversetup
-from .common import make_label
+from .common import PunktBadge, make_label
 from .tuxbar import TuxBar
 
 STEUERUNG = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -69,9 +69,7 @@ class ServerDialog(QDialog):
         gitter.setColumnStretch(1, 1)
         self.punkte = {}
         for i, (marke, text) in enumerate(serversetup.schritte(self.s3)):
-            punkt = make_label(str(i + 1), "badge")
-            punkt.setFixedSize(34, 34)
-            punkt.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            punkt = PunktBadge(str(i + 1))
             name = make_label(text, "rowTitle")
             gitter.addWidget(punkt, i, 0)
             gitter.addWidget(name, i, 1)
