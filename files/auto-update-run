@@ -47,8 +47,12 @@ IGN_ARGS=()
 [ -z "$IGN_ALL" ] || IGN_ARGS=(--ignore "$IGN_ALL")
 
 phase pacman
+# pacman lädt mit DownloadUser=alpm in einen nur für alpm lesbaren Ordner (download-…); damit die GUI den Fortschritt sieht, wird er lesbar gemacht (öffentliche Paketdateien)
+( while :; do chmod -R go+rX /var/cache/pacman/pkg/download-* 2>/dev/null; sleep 2; done ) &
+WATCH=$!
 /usr/bin/pacman -Syu --noconfirm ${IGN_ARGS[@]+"${IGN_ARGS[@]}"}
 rc=$?
+kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null
 
 # Lab-Programme (nur Visual Death Lab OS): HomeLab, Lab-Zentrale, Starter aus dem GitHub-Stand; ein Fehler hier lässt pacman unberührt
 if [ -x /usr/local/bin/itlab-aktualisieren ]; then

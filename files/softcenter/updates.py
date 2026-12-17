@@ -233,18 +233,31 @@ def fmt_size(b):
 
 _cache_dir = []
 def download_progress(since):
-    """Bytes, die seit 'since' im pacman-Cache liegen (fertige + wachsende .part-Dateien) und die Namen der aktiven Downloads."""
+    """Bytes, die seit 'since' für den pacman-Lauf geladen wurden (fertige + wachsende .part-Dateien) und die Namen der aktiven Downloads.
+    pacman lädt mit DownloadUser=alpm in einen Unterordner 'download-…' des Caches und verschiebt erst nach der Download-Phase;
+    dieser Ordner wird vom Lauf-Skript lesbar gemacht (sonst bliebe der Fortschritt bei 0)."""
     if not _cache_dir:
         out = sh("pacman-conf", "CacheDir").stdout.split()
         _cache_dir.append(out[0] if out else "/var/cache/pacman/pkg/")
     total, active = 0, []
-    try:
-        for e in os.scandir(_cache_dir[0]):
+
+    def zaehlen(pfad):
+        nonlocal total
+        for e in os.scandir(pfad):
             if ".pkg.tar" not in e.name or e.name.endswith(".sig"): continue
             st = e.stat()
-            if st.st_mtime >= since:
+            # fertige Dateien tragen den Zeitstempel des Servers: maßgeblich ist, wann sie hier angelegt oder verschoben wurden
+            if max(st.st_mtime, st.st_ctime) >= since:
                 total += st.st_size
                 if e.name.endswith(".part"): active.append(e.name.split(".pkg.tar")[0].rsplit("-", 3)[0])
+
+    try:
+        for e in os.scandir(_cache_dir[0]):
+            if e.is_dir(follow_symlinks=False) and e.name.startswith("download-"):
+                try:
+                    if max(e.stat().st_mtime, e.stat().st_ctime) >= since: zaehlen(e.path)
+                except OSError: pass  # Ordner (noch) nicht lesbar
+        zaehlen(_cache_dir[0])
     except OSError:
         pass
     return total, active

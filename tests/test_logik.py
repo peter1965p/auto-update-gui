@@ -128,3 +128,51 @@ class Heimserver(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Downloadfortschritt(unittest.TestCase):
+    """pacman lädt in 'download-…' des Caches; die GUI muss diese Bytes zählen (sonst bleibt die Leiste bei 0 %)."""
+
+    def test_zaehlt_tempordner_und_fertige_dateien(self):
+        import tempfile
+        import time
+        from softcenter import updates
+        with tempfile.TemporaryDirectory() as cache:
+            os.mkdir(os.path.join(cache, "download-Abc123"))
+            with open(os.path.join(cache, "download-Abc123", "foo-1.2-1-x86_64.pkg.tar.zst.part"), "wb") as f: f.write(b"x" * 1000)
+            fertig = os.path.join(cache, "bar-3-1-x86_64.pkg.tar.zst")
+            with open(fertig, "wb") as f: f.write(b"y" * 500)
+            os.utime(fertig, (1_000_000, 1_000_000))  # Server-Zeitstempel: uralt, aber gerade erst angelegt
+            with open(os.path.join(cache, "bar-3-1-x86_64.pkg.tar.zst.sig"), "wb") as f: f.write(b"s" * 99)
+            alt = updates._cache_dir[:]
+            updates._cache_dir[:] = [cache]
+            try:
+                total, aktiv = updates.download_progress(time.time() - 60)
+            finally:
+                updates._cache_dir[:] = alt
+        self.assertEqual(total, 1500)
+        self.assertEqual(aktiv, ["foo"])
+
+    def test_unlesbarer_ordner_bricht_nicht_ab(self):
+        import tempfile
+        import time
+        from softcenter import updates
+        with tempfile.TemporaryDirectory() as cache:
+            sperr = os.path.join(cache, "download-Zu")
+            os.mkdir(sperr)
+            os.chmod(sperr, 0)
+            alt = updates._cache_dir[:]
+            updates._cache_dir[:] = [cache]
+            try:
+                total, aktiv = updates.download_progress(time.time() - 60)
+            finally:
+                updates._cache_dir[:] = alt
+                os.chmod(sperr, 0o700)
+        self.assertEqual((total, aktiv), (0, []))
+
+    def test_lauf_skript_macht_den_ordner_lesbar(self):
+        skript = os.path.join(os.path.dirname(__file__), "..", "files", "auto-update-run")
+        self.assertEqual(subprocess.run(["bash", "-n", skript]).returncode, 0)
+        text = open(skript, encoding="utf-8").read()
+        self.assertIn("chmod -R go+rX /var/cache/pacman/pkg/download-*", text)
+        self.assertLess(text.index("chmod -R go+rX"), text.index("/usr/bin/pacman -Syu"))
