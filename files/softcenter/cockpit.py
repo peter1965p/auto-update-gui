@@ -9,7 +9,7 @@ from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
-from .common import PunktBadge, make_label, repolish, set_state
+from .common import PunktBadge, make_label, repolish, set_state, theme
 
 # Farbe des Punktes je Zustand: (dunkel, hell) – dazwischen pulsiert er
 PUNKT = {"on": ((10, 70, 12), (57, 255, 20)), "run": ((10, 70, 12), (57, 255, 20)),
@@ -246,6 +246,7 @@ class FortschrittsBalken(QWidget):
         super().__init__()
         self.setFixedHeight(18)
         self.lo, self.hi, self.val, self.shown, self.mode = 0, 100, 0, 0.0, "ready"
+        self.farbe = None   # Füllfarbe im Lauf (Phase); None = SteelBlue
         self.t0 = time.monotonic()
         self.tm = QTimer(self)
         self.tm.setInterval(33)
@@ -264,6 +265,11 @@ class FortschrittsBalken(QWidget):
 
     def setValue(self, v):
         self.val = v
+
+    def set_farbe(self, farbe):
+        if farbe != self.farbe:
+            self.farbe = farbe
+            self.update()
 
     def indeterminate(self):
         return self.hi <= self.lo
@@ -304,7 +310,12 @@ class FortschrittsBalken(QWidget):
         p.setPen(QPen(QColor(STEELBLUE).darker(160), 1))
         p.setBrush(QColor(0, 0, 0, 70))
         p.drawRoundedRect(spur, h / 2, h / 2)
-        farbe = QColor("#ff3b30") if self.mode == "over" else QColor(STEELBLUE)
+        if self.mode == "over":
+            farbe = QColor("#ff3b30")
+        elif self.mode == "clear":
+            farbe = QColor(theme["ok"])      # Lauf fertig: ganze Leiste grün
+        else:
+            farbe = QColor(self.farbe or STEELBLUE)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(farbe)
         p.setClipPath(self._rund(spur))
@@ -326,7 +337,7 @@ class FortschrittsBalken(QWidget):
             f.setPixelSize(12)
             f.setBold(True)
             p.setFont(f)
-            p.setPen(self.palette().color(self.palette().ColorRole.WindowText))
+            p.setPen(farbe if self.mode in ("run", "clear") and (self.farbe or self.mode == "clear") else self.palette().color(self.palette().ColorRole.WindowText))
             p.drawText(QRectF(w + 8, 0, gesamt_w - w - 8, gesamt_h),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 

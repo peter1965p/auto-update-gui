@@ -231,6 +231,8 @@ def parse_size(txt):
 def fmt_size(b):
     return (f"{b / 1024 ** 3:.2f}".replace(".", ",") + " GiB") if b >= 1024 ** 3 else (f"{b / 1024 ** 2:.1f}".replace(".", ",") + " MiB")
 
+AUR_VIOLETT = "#b57bee"   # AUR im Live-Log und in der Leiste
+BASIS = 30                # Leiste nach dem Snapshot: 3 % (in Promille)
 _cache_dir = []
 def download_progress(since):
     """Bytes, die seit 'since' für den pacman-Lauf geladen wurden (fertige + wachsende .part-Dateien) und die Namen der aktiven Downloads.
@@ -404,7 +406,7 @@ def run_activity(r, ph):
     return ""
 
 def timeline_html(r, raw_mode=False):
-    col = {"snapshot": theme["warn"], "pacman": theme["accent"], "aur": "#b57bee", "lab": theme["accent"], "start": theme["muted"], "done": theme["ok"]}
+    col = {"snapshot": theme["warn"], "pacman": theme["accent"], "aur": AUR_VIOLETT, "lab": theme["accent"], "start": theme["muted"], "done": theme["ok"]}
     kcol = {"err": theme["err"], "warn": theme["warn"], "ok": theme["ok"], "dl": theme["muted"], "plan": theme["muted"], "hook": theme["muted"]}
     rows = []
     items = [(dt, ph, "raw", msg) for dt, ph, msg in r.raw] if raw_mode else r.events
@@ -1233,9 +1235,11 @@ class UpdatesPage(QWidget):
                              + (f" · {fmt_size(speed)}/s" if speed > 1024 else "") + eta
                              + (f" · lädt: {', '.join(active[:3])}{' …' if len(active) > 3 else ''}" if active else "")
                              if got else f"Verbindung zum Server … ({c.total} Pakete, {c.size})")
-                self.bar.setRange(0, 1000); self.bar.setValue(got * 1000 // c.size_bytes)
+                self.bar.setRange(0, 1000); self.bar.setValue(BASIS + (1000 - BASIS) * min(got, c.size_bytes) // c.size_bytes)
+                self.bar.set_farbe(theme["warn"] if got else theme["ok"])
             elif cur == "pacman" and c.total and c.stage == "install":
-                self.bar.setRange(0, c.total); self.bar.setValue(c.inst)
+                self.bar.setRange(0, 1000); self.bar.setValue(BASIS + (1000 - BASIS) * min(c.inst, c.total) // c.total)
+                self.bar.set_farbe(theme["warn"])
             elif cur == "aur" and r.start.get("aur"):
                 # AUR: fertig gebaute Pakete zählen (Pac-Man frisst pro Paket) und wachsende Quell-Downloads anzeigen
                 built, parts = aur_activity(r.start["aur"].timestamp() - 3)
@@ -1251,10 +1255,19 @@ class UpdatesPage(QWidget):
                     pk, fn, sz = parts[0]
                     bits.append(f"lädt Quellen: {fn} {fmt_size(sz)}" + (f" · {fmt_size(speed)}/s" if speed > 1024 else ""))
                 c.dl_live = " · ".join(bits)
-                if total: self.bar.setRange(0, total); self.bar.setValue(len(built))
-                else: self.bar.setRange(0, 0)
+                if total:
+                    self.bar.setRange(0, 1000); self.bar.setValue(BASIS + (1000 - BASIS) * min(len(built), total) // total)
+                    self.bar.set_farbe(AUR_VIOLETT if (built or parts) else theme["ok"])
+                else: self.bar.setRange(0, 0); self.bar.set_farbe(AUR_VIOLETT)
+            elif cur == "snapshot":
+                self.bar.setRange(0, 1000); self.bar.setValue(0); self.bar.set_farbe(theme["ok"])
+            elif cur == "pacman" and c.stage in (None, "", "sync", "resolve", "download"):
+                # Snapshot steht, pacman bereitet vor: 3 % in Grün, bis die ersten Bytes kommen
+                self.bar.setRange(0, 1000); self.bar.setValue(BASIS); self.bar.set_farbe(theme["ok"])
+            elif cur == "pacman" and c.stage in ("check", "pre", "post"):
+                self.bar.setRange(0, 1000); self.bar.setValue(1000); self.bar.set_farbe(theme["warn"])
             else:
-                self.bar.setRange(0, 0)  # unbestimmt: Pac-Man jagt die Geister
+                self.bar.setRange(0, 0); self.bar.set_farbe(None)  # unbestimmt
             if not ((cur == "pacman" and c.stage == "download") or cur == "aur"): self.dl_hist = []
             self.render_steps(True, r)
             act = run_activity(r, cur) if cur else "Starte …"
