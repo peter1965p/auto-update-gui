@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from .common import sh
 
 DISTROS = {
+    "visualdeath": ("Visual Death OS", "Arch-Basis mit CachyOS-Kernel und -Paketquellen; Oberfläche und Programme von Päffgen IT."),
     "cachyos": ("CachyOS", "Arch-Basis mit für x86-64-v3/v4 optimierten Repos, eigenem Kernel und eigenem Mirror-Dienst."),
     "arch": ("Arch Linux", "Das Original: rollende Releases, kein Zusatz-Repo. Mirror-Pflege über reflector."),
     "endeavouros": ("EndeavourOS", "Fast reines Arch mit einem kleinen eigenen Repo. Mirror-Pflege über reflector."),
@@ -94,7 +95,7 @@ def mirror_backend(kind):
     if kind == "manjaro": return None            # Manjaro nutzt pacman-mirrors; Arch-Mirrors würden es zerschießen
     cands = [("cachyos-rate-mirrors.service", "cachyos-rate-mirrors.timer", "cachyos-rate-mirrors"),
              ("reflector.service", "reflector.timer", "reflector")]
-    if kind != "cachyos": cands.reverse()
+    if kind not in ("cachyos", "visualdeath"): cands.reverse()
     for svc, tim, name in cands:
         if sh("systemctl", "cat", svc).returncode == 0: return svc, tim, name
     return None
