@@ -13,6 +13,7 @@ def create(argv=None):
     """Baut App und Fenster, ohne die Ereignisschleife zu starten (auch für Tests)."""
     argv = sys.argv if argv is None else argv
     app = QApplication.instance() or QApplication(argv)
+    app.setDesktopFileName("auto-update-gui")   # sonst meldet sich das Fenster als „python3“ und KDE findet Symbol und Starter nicht
     app.setStyle("Fusion")
     app.setQuitOnLastWindowClosed(False)
     common.ORIG_PAL = QPalette(app.palette())

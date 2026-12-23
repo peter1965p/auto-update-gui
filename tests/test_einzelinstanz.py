@@ -50,5 +50,14 @@ class EinzelinstanzTest(unittest.TestCase):
         self.assertTrue(self.w2.ok)
 
 
+class FensterNameTest(unittest.TestCase):
+    def test_app_meldet_sich_als_auto_update_gui(self):
+        """Das Fenster trägt den Namen des Startereintrags, sonst findet KDE Symbol und Starter nicht (Titel „python3“)."""
+        from softcenter.app import create
+        app, win = create(["x"])
+        self.addCleanup(win.close)
+        self.assertEqual(app.desktopFileName(), "auto-update-gui")
+
+
 if __name__ == "__main__":
     unittest.main()
