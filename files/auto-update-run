@@ -54,11 +54,20 @@ WATCH=$!
 rc=$?
 kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null
 
-# Lab-Programme (nur Visual Death Lab OS): HomeLab, Lab-Zentrale, Starter aus dem GitHub-Stand; ein Fehler hier lässt pacman unberührt
-if [ -x /usr/local/bin/itlab-aktualisieren ]; then
+# Visual-Death-Programme (nur Visual Death OS): erst die OS-Werkzeuge (HomeNet, Cockpit, Starter), dann alle installierten
+# Visual-Death-Programme aus ihren GitHub-Releases. Auf jedem anderen System gibt es diese Werkzeuge nicht: dann entfällt der
+# ganze Schritt und SysUpdate aktualisiert nur das System. Ein Fehler hier lässt pacman unberührt.
+if [ -x /usr/local/bin/itlab-aktualisieren ] || [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
     phase lab
-    /usr/local/bin/itlab-aktualisieren 2>&1 | cat
-    [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+    if [ -x /usr/local/bin/itlab-aktualisieren ]; then
+        /usr/local/bin/itlab-aktualisieren 2>&1 | cat
+        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+    fi
+    # die Programm-Aktualisierung kann durch den Schritt davor neu auf den Rechner gekommen sein
+    if [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
+        /usr/local/bin/itlab-programme-aktualisieren 2>&1 | cat
+        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+    fi
 fi
 
 if [ "$AUR" = 1 ] && [ -n "$AUR_USER" ]; then

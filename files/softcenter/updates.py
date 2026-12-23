@@ -36,13 +36,31 @@ STEPS = [
      "Btrfs-Snapshot der Root-Partition mit Snapper – zum Zurückrollen, falls ein Update Probleme macht."),
     ("pacman", "System aktualisieren",
      "pacman -Syu: Paketdatenbank synchronisieren, offizielle Pakete laden und installieren."),
-    ("lab", "Lab-Programme aktualisieren",
-     "itlab-aktualisieren: HomeLab, Lab-Zentrale und Starter von Visual Death Lab OS aus GitHub holen (die ersetzten Dateien werden vorher gesichert)."),
+    ("lab", "Visual-Death-Programme",
+     "Nur auf Visual Death OS: die OS-Werkzeuge (HomeNet, Cockpit, Starter) und alle installierten Visual-Death-Programme aus ihren "
+     "GitHub-Releases holen (mit Prüfsumme; laufende Programme warten bis zum nächsten Lauf)."),
     ("aur", "AUR-Pakete aktualisieren",
      "paru -Sua: AUR-Pakete bauen und installieren (ohne PKGBUILD-Prüfung). Fehlt paru, wird es vorher eingerichtet."),
 ]
 LAB_TOOL = "/usr/local/bin/itlab-aktualisieren"
-if not os.path.exists(LAB_TOOL):        # nur auf Visual Death Lab OS gibt es diesen Schritt
+VD_TOOL = "/usr/local/bin/itlab-programme-aktualisieren"
+
+
+def ist_visual_death_os(pfad="/etc/os-release") -> bool:
+    """Läuft SysUpdate auf Visual Death OS? Nur dann werden auch die Visual-Death-Programme aktualisiert;
+    auf jedem anderen System macht SysUpdate nur das, was es immer gemacht hat: das System aktualisieren."""
+    try:
+        with open(pfad) as f:
+            for zeile in f:
+                if zeile.startswith("ID="):
+                    return zeile.split("=", 1)[1].strip().strip('"\'') == "visualdeath"
+    except OSError:
+        pass
+    return False
+
+
+VD_OS = ist_visual_death_os()
+if not (VD_OS and (os.path.exists(LAB_TOOL) or os.path.exists(VD_TOOL))):   # nur auf Visual Death OS gibt es diesen Schritt
     STEPS = [x for x in STEPS if x[0] != "lab"]
 
 SUSP_FILE = "/var/lib/auto-update/suspended"     # Paket<TAB>Version<TAB>Datum, geschrieben von auto-update-apply
@@ -101,8 +119,8 @@ def load_conf():
 # ---------------------------------------------------------------- Lauf-Protokoll auswerten
 LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S*\s+\S+\s+[^\s\[:]+(?:\[\d+\])?:\s?(.*)$")
 PHASE_TITLES = {"snapshot": "Snapshot anlegen", "pacman": "System aktualisieren (pacman)", "aur": "AUR-Pakete aktualisieren (paru)",
-                "lab": "Lab-Programme aktualisieren (HomeLab, Zentrale)"}
-PHASE_TAGS = {"start": "Start", "snapshot": "Snap", "pacman": "pacman", "aur": "AUR", "lab": "Lab"}
+                "lab": "Visual-Death-Programme aktualisieren"}
+PHASE_TAGS = {"start": "Start", "snapshot": "Snap", "pacman": "pacman", "aur": "AUR", "lab": "VD"}
 RX_PKG_DE = re.compile(r"^(\S+) wird (aktualisiert|installiert|neu installiert|entfernt|herabgestuft)\b")
 RX_PKG_EN = re.compile(r"^(?:\(\s*\d+/\d+\)\s+)?(upgrading|installing|reinstalling|removing|downgrading) (\S+?)\.*\s*$", re.I)
 EN_VERBS = {"upgrading": "aktualisiert", "installing": "installiert", "reinstalling": "neu installiert",
@@ -725,6 +743,19 @@ class UpdatesPage(QWidget):
         self.pct = make_label("", "kachelZahl"); self.pct.setStyleSheet("font-size: 16px;"); self.pct.hide(); brow.addWidget(self.pct)
         self.cur_run = None; self.dl_hist = []; self._live_text = ""; self._spin = 0
         self.spinner = QTimer(self); self.spinner.timeout.connect(self.spin_tick); self.spinner.start(110)
+        lay.addWidget(c)
+
+        # Karte: Visual-Death-Programme. Auf Visual Death OS die Liste aller installierten Programme, auf jedem anderen System
+        # nur ein Hinweis: dort aktualisiert SysUpdate wie immer ausschließlich das System.
+        self.vd_chip = make_label("● VISUAL DEATH OS ERKANNT" if VD_OS else "○ KEIN VISUAL DEATH OS", "pill")
+        set_state(self.vd_chip, "run" if VD_OS else "off")
+        self.card_vd = c = Card("Visual-Death-Programme auf diesem Rechner", self.vd_chip)
+        self.vd_liste = QVBoxLayout(); self.vd_liste.setSpacing(6); c.lay.addLayout(self.vd_liste)
+        self.vd_hinweis = make_label("Wird geprüft …" if VD_OS else
+                                     "SysUpdate erkennt: kein Visual Death OS auf diesem Rechner. Es aktualisiert nur das System, so wie bisher. "
+                                     "Visual-Death-Programme werden hier nicht angefasst.", "desc", True)
+        c.lay.addWidget(self.vd_hinweis)
+        self.vd_proc = None
         lay.addWidget(c)
 
         # Karte: Live-Log (scrollt nur in sich selbst)
@@ -1380,6 +1411,7 @@ class UpdatesPage(QWidget):
 
     def check_updates(self, silent=False):
         if self.procs: return
+        self.vd_pruefen()
         self.check_suspended()          # nebenbei: gibt es für ausgesetzte Pakete ein Folge-Update?
         self.checkbtn.setEnabled(False); self.checkbtn.setText("Prüfe …")
         self.repolabel.setText("System (pacman): prüfe …"); self.aurlabel.setText("AUR: prüfe …")
@@ -1394,6 +1426,41 @@ class UpdatesPage(QWidget):
             p.finished.connect(lambda code, _s, n=name: self.done_check(n, code, bytes(self.procs[n].readAllStandardOutput()).decode(),
                                                                        bytes(self.procs[n].readAllStandardError()).decode()))
             p.start(cmd, args)
+
+    VD_STATUS = {"neu": ("Update bereit", "warn"), "fertig": ("Aktualisiert", "ok"), "aktuell": ("Aktuell", "muted"),
+                 "läuft – später": ("Läuft – kommt später", "warn"), "kein Release": ("Kein Release", "muted"),
+                 "prüft nur beim Lauf": ("Wird beim Lauf geprüft", "muted")}
+
+    def vd_pruefen(self):
+        """Fragt itlab-programme-aktualisieren, welche Visual-Death-Programme hier installiert sind und ob es Neues gibt."""
+        if not VD_OS or not os.path.exists(VD_TOOL) or self.vd_proc: return
+        p = self.vd_proc = QProcess(self)
+        p.finished.connect(lambda code, _s: self.vd_fertig(code, bytes(p.readAllStandardOutput()).decode()))
+        p.start(VD_TOOL, ["--pruefen", "--json"])
+
+    def vd_fertig(self, code, out):
+        self.vd_proc = None
+        try: daten = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+        except ValueError: daten = None
+        while self.vd_liste.count():
+            w = self.vd_liste.takeAt(0).widget()
+            if w: w.deleteLater()
+        if daten is None:
+            self.vd_hinweis.setText("Die Programme konnten gerade nicht geprüft werden."); self.vd_hinweis.show(); return
+        sichtbar = [e for e in daten if e["status"] != "nicht installiert"]
+        neu = sum(1 for e in sichtbar if e["status"] == "neu")
+        self.vd_hinweis.setText(("Keine Visual-Death-Programme gefunden." if not sichtbar else
+                                 f"{neu} Programm(e) mit Update – SysUpdate holt sie beim nächsten Lauf." if neu else
+                                 "Alles aktuell. Neue Versionen holt SysUpdate beim nächsten Lauf von selbst."))
+        for e in sichtbar:
+            zeile = QWidget(); z = QHBoxLayout(zeile); z.setContentsMargins(0, 0, 0, 0); z.setSpacing(14)
+            z.addWidget(make_label(e["name"]), 3)
+            ver = f"{e['alt']} → {e['neu']}" if e["status"] in ("neu", "fertig") and e["alt"] != e["neu"] else (e["alt"] or "–")
+            z.addWidget(make_label(ver, "muted"), 2)
+            text, farbe = self.VD_STATUS.get(e["status"], (e["status"], "err"))
+            chip = make_label(text); chip.setStyleSheet(f"color: {theme.get(farbe, theme['muted'])}; font-weight: 600;"); chip.setAlignment(Qt.AlignmentFlag.AlignRight)
+            z.addWidget(chip, 2)
+            self.vd_liste.addWidget(zeile)
 
     def open_security(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # die Bewertung fragt pacman und systemd ab
