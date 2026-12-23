@@ -114,7 +114,7 @@ class MainWindow(QWidget):
         kopf.setSpacing(10)
         wappen = QLabel()  # Logo
         wappen.setPixmap(app_icon().pixmap(48, 48))
-        name = QLabel("Visual Death\nSysUpdate")
+        name = QLabel("SysUpdate")
         name.setObjectName("logo")
         kopf.addWidget(wappen)
         kopf.addWidget(name, 1)

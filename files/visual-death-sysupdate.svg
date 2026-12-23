@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="grund" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#1a2547"/><stop offset="0.65" stop-color="#0c1327"/><stop offset="1" stop-color="#070b17"/></radialGradient>
+    <linearGradient id="rand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f9cff"/><stop offset="1" stop-color="#ff8a1f"/></linearGradient>
+    <linearGradient id="zahn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff7a00"/></linearGradient>
+    <filter id="glut" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#grund)"/>
+  <rect x="3" y="3" width="250" height="250" rx="55" fill="none" stroke="url(#rand)" stroke-width="3" opacity=".75"/>
+  <circle cx="128" cy="128" r="106" fill="none" stroke="#5aa0e6" stroke-opacity=".2" stroke-width="3" stroke-dasharray="2 7"/>
+  <path d="M 144.0 37.4 A 92 92 0 0 1 120.0 219.6" fill="none" stroke="#ff8a1f" stroke-width="12" stroke-linecap="round" filter="url(#glut)"/>
+  <path d="M105.0 218.3 L122.7 206.3 L120.3 233.2 Z" fill="#ff8a1f" filter="url(#glut)"/>
+  <path d="M 112.0 218.6 A 92 92 0 0 1 136.0 36.4" fill="none" stroke="#4f9cff" stroke-width="12" stroke-linecap="round" filter="url(#glut)"/>
+  <path d="M151.0 37.7 L133.3 49.7 L135.7 22.8 Z" fill="#4f9cff" filter="url(#glut)"/>
+  <path d="M171.7 113.8 L179.1 118.3 L179.1 137.7 L171.7 142.2 L169.0 148.9 L171.0 157.2 L157.2 171.0 L148.9 169.0 L142.2 171.7 L137.7 179.1 L118.3 179.1 L113.8 171.7 L107.1 169.0 L98.8 171.0 L85.0 157.2 L87.0 148.9 L84.3 142.2 L76.9 137.7 L76.9 118.3 L84.3 113.8 L87.0 107.1 L85.0 98.8 L98.8 85.0 L107.1 87.0 L113.8 84.3 L118.3 76.9 L137.7 76.9 L142.2 84.3 L148.9 87.0 L157.2 85.0 L171.0 98.8 L169.0 107.1 Z" fill="url(#zahn)" filter="url(#glut)"/>
+  <circle cx="128" cy="128" r="19" fill="#0c1327"/>
+  <circle cx="128" cy="128" r="9" fill="none" stroke="#ff8a1f" stroke-width="4"/>
+</svg>
