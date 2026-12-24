@@ -302,6 +302,72 @@ def aur_activity(since):
         pass
     return sorted(built), parts
 
+_QUELLEN = {}      # Dateiname -> Gesamtgröße in Bytes (0 = wird noch ermittelt, -1 = unbekannt)
+
+def aur_quell_url(name):
+    """Adresse, die makepkg gerade für „<name>.part“ per curl lädt (aus der Prozessliste), sonst None."""
+    ziel = (name + ".part").encode()
+    try: pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError: return None
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f: args = f.read().split(b"\0")
+        except OSError: continue
+        if args and os.path.basename(args[0].decode(errors="replace")) == "curl" and ziel in args:
+            urls = [x.decode(errors="replace") for x in args if x.startswith((b"http://", b"https://"))]
+            if urls: return urls[-1]
+    return None
+
+def quell_groesse(name, url_von=None, holen=None):
+    """Gesamtgröße der gerade geladenen AUR-Quelle. Beim ersten Aufruf läuft die Abfrage (HEAD) im Hintergrund,
+    bis dahin None; das Ergebnis wird gemerkt, die Anzeige blockiert nie."""
+    if name in _QUELLEN: return _QUELLEN[name] if _QUELLEN[name] > 0 else None
+    url = (url_von or aur_quell_url)(name)
+    if not url: return None
+    _QUELLEN[name] = 0
+    def lauf():
+        try:
+            if holen: groesse = holen(url)
+            else:
+                import urllib.request
+                with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "auto-update-gui"}), timeout=15) as a:
+                    groesse = int(a.headers.get("Content-Length") or 0)
+            _QUELLEN[name] = groesse if groesse > 0 else -1
+        except Exception: _QUELLEN[name] = -1
+    import threading; threading.Thread(target=lauf, daemon=True).start()
+    return None
+
+def aur_baut():
+    """Paket, das makepkg gerade baut (Arbeitsverzeichnis des laufenden makepkg im paru-Cache), sonst None."""
+    try: pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError: return None
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f: args = f.read().split(b"\0")
+            if not any(os.path.basename(x.decode(errors="replace")) == "makepkg" for x in args[:3]): continue
+            pfad = os.readlink(f"/proc/{pid}/cwd")
+        except OSError: continue
+        if "/clone/" in pfad: return pfad.split("/clone/", 1)[1].split("/", 1)[0]
+    return None
+
+def aur_live_text(built, total, part, speed, gesamt, baut=None):
+    """Text und Anteil (0..1, oder None) des AUR-Schritts: Paket, Prozent, Größe, Tempo, Restzeit."""
+    bits, frac = [], None
+    if part:
+        pk, fn, sz = part
+        if gesamt:
+            frac = min(1.0, sz / gesamt)
+            eta = f" · noch ca. {fmt_dur((gesamt - sz) / speed)}" if speed > 1024 and sz < gesamt else ""
+            bits.append(f"{pk}: lädt Quellen {int(frac * 100)}\u00a0% · {fmt_size(sz)} von {fmt_size(gesamt)}"
+                        + (f" · {fmt_size(speed)}/s" if speed > 1024 else "") + eta)
+        else:
+            bits.append(f"{pk}: lädt Quellen {fmt_size(sz)}" + (f" · {fmt_size(speed)}/s" if speed > 1024 else ""))
+    elif baut:
+        bits.append(f"{baut}: baut das Paket (kompilieren, packen) …")
+    if total: bits.append(f"{len(built)} von {total} gebaut")
+    if built: bits.append("fertig: " + ", ".join(built[:3]) + (" …" if len(built) > 3 else ""))
+    return " · ".join(bits), frac
+
 def new_counter():
     return SimpleNamespace(total=0, dl=0, inst=0, stage=None, last_dl="", last_pkg="", hook="", size="",
                            verbs=Counter(), nothing=False, rows=[], last_info="", events=0, stage_at={}, size_bytes=0, dl_live="", built=[])
@@ -1279,17 +1345,17 @@ class UpdatesPage(QWidget):
                 nowt = time.monotonic(); self.dl_hist = [(t, b) for t, b in self.dl_hist if nowt - t < 15] + [(nowt, psize)]
                 (t0, b0) = self.dl_hist[0]; speed = (psize - b0) / (nowt - t0) if nowt - t0 >= 3 else 0
                 progressing = bool(parts) and (speed > 0 or psize > b0)
-                bits = []
-                if total: bits.append(f"{len(built)}/{total} gebaut")
-                if built: bits.append("fertig: " + ", ".join(built[:3]) + (" …" if len(built) > 3 else ""))
-                if parts:
-                    pk, fn, sz = parts[0]
-                    bits.append(f"lädt Quellen: {fn} {fmt_size(sz)}" + (f" · {fmt_size(speed)}/s" if speed > 1024 else ""))
-                c.dl_live = " · ".join(bits)
-                if total:
-                    self.bar.setRange(0, 1000); self.bar.setValue(BASIS + (1000 - BASIS) * min(len(built), total) // total)
-                    self.bar.set_farbe(AUR_VIOLETT if (built or parts) else theme["ok"])
-                else: self.bar.setRange(0, 0); self.bar.set_farbe(AUR_VIOLETT)
+                part = parts[0] if parts else None
+                baut = None if part else aur_baut()
+                progressing = progressing or bool(baut)        # solange makepkg arbeitet, ist „letzte Ausgabe vor …“ kein Warnzeichen
+                c.dl_live, frac = aur_live_text(built, total, part, speed, quell_groesse(part[1]) if part else None, baut)
+                # Der Balken zeigt dieselbe Zahl wie der Text: beim Laden den Anteil der gerade geladenen Quelle. Wo es keinen
+                # Wert gibt (Bauen, Quelle ohne Größe), läuft der gleichmäßige Streifen – gebaut wird je Paket unterschiedlich lang.
+                if frac is not None:
+                    self.bar.setRange(0, 1000); self.bar.setValue(int(1000 * frac))
+                else:
+                    self.bar.setRange(0, 0)
+                self.bar.set_farbe(AUR_VIOLETT)
             elif cur == "snapshot":
                 self.bar.setRange(0, 1000); self.bar.setValue(0); self.bar.set_farbe(theme["ok"])
             elif cur == "pacman" and c.stage in (None, "", "sync", "resolve", "download"):

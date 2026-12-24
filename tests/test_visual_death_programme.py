@@ -69,3 +69,41 @@ class BalkenTest(unittest.TestCase):
     def test_aur_gesamtzahl_faellt_auf_die_vorab_gepruefte_zurueck(self):
         quelle = (DATEIEN / "softcenter" / "updates.py").read_text(encoding="utf-8")
         self.assertIn('total = len(c.rows) or self.counts.get("aur", 0)', quelle)
+
+
+class AurAnzeigeTest(unittest.TestCase):
+    GIB = 1024 ** 3
+
+    def test_download_mit_paket_prozent_groesse_tempo_und_restzeit(self):
+        text, anteil = updates.aur_live_text([], 4, ("android-studio", "x.tar.gz", 790 * 1024 ** 2), 1.5 * 1024 ** 2, 1580 * 1024 ** 2)
+        self.assertIn("android-studio: lädt Quellen 50\u00a0%", text)
+        self.assertIn("von 1,54 GiB", text)
+        self.assertIn("1,5 MiB/s", text)
+        self.assertIn("noch ca.", text)
+        self.assertIn("0 von 4 gebaut", text)
+        self.assertAlmostEqual(anteil, 0.5, places=2)
+
+    def test_ohne_bekannte_gesamtgroesse_kein_prozent_und_kein_balkenwert(self):
+        text, anteil = updates.aur_live_text([], 4, ("zapzap", "z.tar.gz", 10 * 1024 ** 2), 0, None)
+        self.assertIn("zapzap: lädt Quellen 10,0 MiB", text)
+        self.assertNotIn("%", text)
+        self.assertIsNone(anteil)      # der Balken läuft dann gleichmäßig, ohne Wert
+
+    def test_beim_bauen_steht_das_paket_da(self):
+        text, anteil = updates.aur_live_text(["android-studio"], 4, None, 0, None, "zapzap")
+        self.assertIn("zapzap: baut das Paket", text)
+        self.assertIn("1 von 4 gebaut", text)
+        self.assertIn("fertig: android-studio", text)
+        self.assertIsNone(anteil)
+
+    def test_gesamtgroesse_wird_nur_einmal_im_hintergrund_geholt(self):
+        import time as t
+        updates._QUELLEN.clear()
+        aufrufe = []
+        self.assertIsNone(updates.quell_groesse("a.tar.gz", url_von=lambda n: "https://x/a", holen=lambda u: aufrufe.append(u) or 1000))
+        for _ in range(100):
+            if updates._QUELLEN.get("a.tar.gz") == 1000: break
+            t.sleep(0.01)
+        self.assertEqual(updates.quell_groesse("a.tar.gz", url_von=lambda n: None), 1000)
+        self.assertEqual(aufrufe, ["https://x/a"])
+        updates._QUELLEN.clear()
