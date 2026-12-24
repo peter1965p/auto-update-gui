@@ -239,7 +239,7 @@ STEELBLUE = "#4682B4"
 
 class FortschrittsBalken(QWidget):
     """Schlichter Fortschrittsbalken in SteelBlue. Gleiche Schnittstelle wie der frühere PacBar (setRange, setValue, set_mode).
-    Unbestimmt (Bereich 0 bis 0) läuft ein Streifen hin und her."""
+    Unbestimmt (Bereich 0 bis 0) läuft ein Streifen gleichmäßig von links nach rechts durch."""
     TEXTE = {"ready": "Bereit", "run": "", "clear": "Fertig", "over": "Fehler"}
 
     def __init__(self):
@@ -324,9 +324,10 @@ class FortschrittsBalken(QWidget):
             p.drawRect(QRectF(0, 0, w, h))
         elif self.mode == "run":
             if self.indeterminate():
+                # ein Streifen läuft immer in dieselbe Richtung durch die Spur, tritt rechts aus und links wieder ein
                 breite = w * .28
-                ph = (jetzt / 1.6) % 1.0
-                x = (1 - abs(2 * ph - 1)) * (w - breite)
+                ph = (jetzt / 1.8) % 1.0
+                x = -breite + ph * (w + breite)
                 p.drawRoundedRect(QRectF(x, 0, breite, h), h / 2, h / 2)
             else:
                 p.drawRect(QRectF(0, 0, max(h, w * self.shown), h))

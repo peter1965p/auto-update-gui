@@ -58,3 +58,14 @@ class LaufTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BalkenTest(unittest.TestCase):
+    def test_unbestimmter_balken_pendelt_nicht(self):
+        quelle = (DATEIEN / "softcenter" / "cockpit.py").read_text(encoding="utf-8")
+        self.assertNotIn("abs(2 * ph - 1)", quelle)       # kein Hin und Her mehr
+        self.assertIn("x = -breite + ph * (w + breite)", quelle)
+
+    def test_aur_gesamtzahl_faellt_auf_die_vorab_gepruefte_zurueck(self):
+        quelle = (DATEIEN / "softcenter" / "updates.py").read_text(encoding="utf-8")
+        self.assertIn('total = len(c.rows) or self.counts.get("aur", 0)', quelle)

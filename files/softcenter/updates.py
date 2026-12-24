@@ -1274,7 +1274,7 @@ class UpdatesPage(QWidget):
             elif cur == "aur" and r.start.get("aur"):
                 # AUR: fertig gebaute Pakete zählen (Pac-Man frisst pro Paket) und wachsende Quell-Downloads anzeigen
                 built, parts = aur_activity(r.start["aur"].timestamp() - 3)
-                total = len(c.rows)
+                total = len(c.rows) or self.counts.get("aur", 0)   # paru nennt den Plan mit --noconfirm nicht: dann gilt die Zahl der vorab geprüften Updates
                 psize = sum(sz for _d, _f, sz in parts)
                 nowt = time.monotonic(); self.dl_hist = [(t, b) for t, b in self.dl_hist if nowt - t < 15] + [(nowt, psize)]
                 (t0, b0) = self.dl_hist[0]; speed = (psize - b0) / (nowt - t0) if nowt - t0 >= 3 else 0
@@ -1452,15 +1452,19 @@ class UpdatesPage(QWidget):
         self.vd_hinweis.setText(("Keine Visual-Death-Programme gefunden." if not sichtbar else
                                  f"{neu} Programm(e) mit Update – SysUpdate holt sie beim nächsten Lauf." if neu else
                                  "Alles aktuell. Neue Versionen holt SysUpdate beim nächsten Lauf von selbst."))
-        for e in sichtbar:
-            zeile = QWidget(); z = QHBoxLayout(zeile); z.setContentsMargins(0, 0, 0, 0); z.setSpacing(14)
-            z.addWidget(make_label(e["name"]), 3)
+        raster = QGridLayout(); raster.setHorizontalSpacing(36); raster.setVerticalSpacing(6)
+        for i, e in enumerate(sichtbar):
+            zeile = QWidget(); zeile.setMinimumHeight(22); z = QHBoxLayout(zeile); z.setContentsMargins(0, 0, 0, 0); z.setSpacing(12)
+            z.addWidget(make_label(e["name"]), 1)
             ver = f"{e['alt']} → {e['neu']}" if e["status"] in ("neu", "fertig") and e["alt"] != e["neu"] else (e["alt"] or "–")
-            z.addWidget(make_label(ver, "muted"), 2)
+            z.addWidget(make_label(ver, "muted"))
             text, farbe = self.VD_STATUS.get(e["status"], (e["status"], "err"))
-            chip = make_label(text); chip.setStyleSheet(f"color: {theme.get(farbe, theme['muted'])}; font-weight: 600;"); chip.setAlignment(Qt.AlignmentFlag.AlignRight)
-            z.addWidget(chip, 2)
-            self.vd_liste.addWidget(zeile)
+            chip = make_label(text); chip.setStyleSheet(f"color: {theme.get(farbe, theme['muted'])}; font-weight: 600;"); chip.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            chip.setMinimumWidth(150)
+            z.addWidget(chip)
+            raster.addWidget(zeile, i // 2, i % 2)
+        raster.setColumnStretch(0, 1); raster.setColumnStretch(1, 1)
+        holder = QWidget(); holder.setLayout(raster); self.vd_liste.addWidget(holder)
 
     def open_security(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # die Bewertung fragt pacman und systemd ab
