@@ -14,9 +14,18 @@ from types import SimpleNamespace
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, "..", "files"))
-os.environ.setdefault("XDG_CONFIG_HOME", tempfile.mkdtemp())
+# Die Simulation sieht aus wie dein SysUpdate: sie arbeitet mit einer Kopie deiner Einstellungen (Akzentfarbe, Farbschema).
+# Das Original wird nur gelesen und nie verändert.
+_CONF = os.path.expanduser("~/.config/auto-update-gui/auto-update-gui.conf")
+if "XDG_CONFIG_HOME" not in os.environ:
+    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+    if os.path.exists(_CONF):
+        os.makedirs(os.path.join(os.environ["XDG_CONFIG_HOME"], "auto-update-gui"), exist_ok=True)
+        import shutil
+        shutil.copy(_CONF, os.path.join(os.environ["XDG_CONFIG_HOME"], "auto-update-gui", "auto-update-gui.conf"))
 if "--theme=light" not in sys.argv and "--theme=dark" not in sys.argv:
-    sys.argv.append("--theme=dark")
+    if "--bilder" in sys.argv:           # ohne Bildschirm kennt Qt das dunkle System-Schema nicht: Bilder immer dunkel
+        sys.argv.append("--theme=dark")
 if "--bilder" in sys.argv:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
@@ -97,6 +106,13 @@ def main():
     fenster.resize(1700, 1000); fenster.show()
     seite = fenster.findChild(updates.UpdatesPage)
     seite.counts["aur"] = 4          # so viele AUR-Updates hat die Vorabprüfung gefunden
+    import json
+    seite.vd_fertig(0, json.dumps([{"k": k, "name": n, "alt": v, "neu": v, "status": st} for k, n, v, st in (
+        ("vdnet", "Visual Death Net", "0.2.9", "aktuell"), ("dbstudio", "Visual Death DB Studio", "0.8.2", "aktuell"),
+        ("vds", "Visual Death Studio", "0.6.5", "aktuell"), ("art", "Visual Death Art", "0.3.1", "aktuell"),
+        ("route", "Visual Death Route", "0.2.0", "aktuell"), ("mail", "Visual Death Mail", "0.15.3", "aktuell"),
+        ("beat", "Visual Death BeatStudio", "0.3.0", "aktuell"), ("sec", "Visual Death Security", "", "prüft nur beim Lauf"),
+        ("phone", "Visual Death Phone Agent", "0.1.0", "aktuell"))]))
     if "--bilder" in sys.argv:
         ziel = sys.argv[sys.argv.index("--bilder") + 1]
         os.makedirs(ziel, exist_ok=True)
