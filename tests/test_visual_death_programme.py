@@ -44,9 +44,13 @@ class LaufTest(unittest.TestCase):
         s = (DATEIEN / "auto-update-run").read_text()
         self.assertRegex(s, r'if \[ -x /usr/local/bin/itlab-aktualisieren \] \|\| \[ -x /usr/local/bin/itlab-programme-aktualisieren \]')
         self.assertIn('if [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then', s)
-        # Reihenfolge: System zuerst, dann Visual-Death-Programme, dann AUR; ein Fehler dort verändert pacman nie
-        self.assertLess(s.index("phase pacman"), s.index("phase lab"))
-        self.assertLess(s.index("phase lab"), s.index("phase aur"))
+        # Reihenfolge: erst pacman, dann AUR, ganz zum Schluss die Visual-Death-Programme
+        self.assertLess(s.index("phase pacman"), s.index("phase aur"))
+        self.assertLess(s.index("phase aur"), s.index("phase lab"))
+        self.assertLess(s.index("phase lab"), s.index("phase done"))
+
+    def test_ablaufanzeige_hat_dieselbe_reihenfolge(self):
+        self.assertEqual([k for k, _, _ in updates.STEPS], [k for k in ("snapshot", "pacman", "aur", "lab") if k in [s[0] for s in updates.STEPS]])
 
     def test_phase_hat_einen_lesbaren_titel(self):
         self.assertEqual(updates.PHASE_TITLES["lab"], "Visual-Death-Programme aktualisieren")

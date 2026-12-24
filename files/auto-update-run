@@ -54,22 +54,6 @@ WATCH=$!
 rc=$?
 kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null
 
-# Visual-Death-Programme (nur Visual Death OS): erst die OS-Werkzeuge (HomeNet, Cockpit, Starter), dann alle installierten
-# Visual-Death-Programme aus ihren GitHub-Releases. Auf jedem anderen System gibt es diese Werkzeuge nicht: dann entfällt der
-# ganze Schritt und SysUpdate aktualisiert nur das System. Ein Fehler hier lässt pacman unberührt.
-if [ -x /usr/local/bin/itlab-aktualisieren ] || [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
-    phase lab
-    if [ -x /usr/local/bin/itlab-aktualisieren ]; then
-        /usr/local/bin/itlab-aktualisieren 2>&1 | cat
-        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
-    fi
-    # die Programm-Aktualisierung kann durch den Schritt davor neu auf den Rechner gekommen sein
-    if [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
-        /usr/local/bin/itlab-programme-aktualisieren 2>&1 | cat
-        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
-    fi
-fi
-
 if [ "$AUR" = 1 ] && [ -n "$AUR_USER" ]; then
     phase aur
     if ! command -v paru >/dev/null 2>&1 && [ -x /usr/local/bin/itlab-paru-einrichten ]; then
@@ -84,5 +68,22 @@ if [ "$AUR" = 1 ] && [ -n "$AUR_USER" ]; then
         PATH=/usr/local/bin:/usr/bin paru -Sua --noconfirm --skipreview ${IGN_ARGS[@]+"${IGN_ARGS[@]}"}) 2>&1 | cat
     [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
 fi
+# Visual-Death-Programme (nur Visual Death OS): erst die OS-Werkzeuge (HomeNet, Cockpit, Starter), dann alle installierten
+# Visual-Death-Programme aus ihren GitHub-Releases. Auf jedem anderen System gibt es diese Werkzeuge nicht: dann entfällt der
+# ganze Schritt und SysUpdate aktualisiert nur das System. Er kommt bewusst ganz zum Schluss (erst pacman, dann AUR, dann
+# Visual Death), und ein Fehler in einem Schritt hält die folgenden nie auf.
+if [ -x /usr/local/bin/itlab-aktualisieren ] || [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
+    phase lab
+    if [ -x /usr/local/bin/itlab-aktualisieren ]; then
+        /usr/local/bin/itlab-aktualisieren 2>&1 | cat
+        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+    fi
+    # die Programm-Aktualisierung kann durch den Schritt davor neu auf den Rechner gekommen sein
+    if [ -x /usr/local/bin/itlab-programme-aktualisieren ]; then
+        /usr/local/bin/itlab-programme-aktualisieren 2>&1 | cat
+        [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+    fi
+fi
+
 phase done
 exit $rc

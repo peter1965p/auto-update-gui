@@ -36,11 +36,11 @@ STEPS = [
      "Btrfs-Snapshot der Root-Partition mit Snapper – zum Zurückrollen, falls ein Update Probleme macht."),
     ("pacman", "System aktualisieren",
      "pacman -Syu: Paketdatenbank synchronisieren, offizielle Pakete laden und installieren."),
+    ("aur", "AUR-Pakete aktualisieren",
+     "paru -Sua: AUR-Pakete bauen und installieren (ohne PKGBUILD-Prüfung). Fehlt paru, wird es vorher eingerichtet."),
     ("lab", "Visual-Death-Programme",
      "Nur auf Visual Death OS: die OS-Werkzeuge (HomeNet, Cockpit, Starter) und alle installierten Visual-Death-Programme aus ihren "
      "GitHub-Releases holen (mit Prüfsumme; laufende Programme warten bis zum nächsten Lauf)."),
-    ("aur", "AUR-Pakete aktualisieren",
-     "paru -Sua: AUR-Pakete bauen und installieren (ohne PKGBUILD-Prüfung). Fehlt paru, wird es vorher eingerichtet."),
 ]
 LAB_TOOL = "/usr/local/bin/itlab-aktualisieren"
 VD_TOOL = "/usr/local/bin/itlab-programme-aktualisieren"
