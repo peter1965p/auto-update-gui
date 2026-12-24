@@ -203,3 +203,29 @@ class VdFehlertextTest(unittest.TestCase):
         self.assertEqual(updates.vd_fehlertext("Fehler: <urlopen error timed out>"), "Nicht erreichbar")
         self.assertIn("Eigene Änderungen", updates.vd_fehlertext("Fehler: eigene Änderungen im Ordner – nichts verändert"))
         self.assertTrue(updates.vd_fehlertext("Fehler: irgendwas anderes").startswith("Fehler"))
+
+
+class FesteHoeheTest(unittest.TestCase):
+    """Die Ablauf-Karte wackelt nicht: Kacheln haben eine feste Höhe, die Live-Zeile behält ihren Platz."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PyQt6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        from softcenter import common
+        if common.ORIG_PAL is None: common.ORIG_PAL = cls.app.palette()
+        common.apply_theme(cls.app)
+
+    def test_kachel_mit_langem_detailtext_ist_nicht_hoeher_als_reserviert(self):
+        reserve = updates.StepRow.reserve_hoehe()
+        zeile = updates.StepRow(3, "AUR-Pakete aktualisieren", "")
+        zeile.resize(380, 400)
+        zeile.set("active", "Läuft · 16 Min 22 s", " ".join(["seit 09:36:23 · android-studio: lädt Quellen 90 % · 1,44 GiB von 1,58 GiB"] * 6))
+        zeile.ensurePolished()
+        self.assertLessEqual(zeile.detail.maximumHeight(), 4 * zeile.detail.fontMetrics().lineSpacing() + 2)
+        self.assertGreater(reserve, 60)
+
+    def test_quelltext_reserviert_platz_fuer_ablauf_und_live_zeile(self):
+        q = (DATEIEN / "softcenter" / "updates.py").read_text(encoding="utf-8")
+        self.assertIn("steps_box.setFixedHeight(StepRow.reserve_hoehe())", q)
+        self.assertIn("setRetainSizeWhenHidden(True)", q)

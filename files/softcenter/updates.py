@@ -525,6 +525,17 @@ def timeline_html(r, raw_mode=False):
 
 class StepRow(QFrame):
     """Ein Schritt des Ablaufs als Chip: Rund-Zeichen, Titel, Zustand; Details nur beim aktiven oder fehlgeschlagenen Schritt."""
+    DETAIL_ZEILEN = 4      # so viele Zeilen Detailtext sind eingeplant, mehr wird abgeschnitten
+
+    @classmethod
+    def reserve_hoehe(cls):
+        """Höhe einer Kachel mit vollem Detailtext (Titel, Zustand, DETAIL_ZEILEN Zeilen)."""
+        probe = cls(0, "x", "")
+        probe.set("active", "Läuft", "\n".join(["Zeile"] * cls.DETAIL_ZEILEN))
+        probe.ensurePolished()
+        h = probe.sizeHint().height()
+        probe.deleteLater()
+        return h + 4
     def __init__(self, num, title, desc):
         super().__init__()
         self.setObjectName("schritt"); self.num = str(num)
@@ -535,6 +546,7 @@ class StepRow(QFrame):
         col.addWidget(make_label(title, "rowTitle"))
         self.state = make_label("", "stState"); col.addWidget(self.state)
         self.detail = make_label("", "detail", True); self.detail.hide(); col.addWidget(self.detail)
+        self.detail.setMaximumHeight(self.DETAIL_ZEILEN * QFontMetrics(self.detail.font()).lineSpacing() + 2)   # nie höher als reserviert
         self.actbox = QVBoxLayout(); self.actbox.setSpacing(6); col.addLayout(self.actbox)       # z. B. "Paket aussetzen"
         self.acts = []
         lay.addLayout(col, 1)
@@ -819,12 +831,18 @@ class UpdatesPage(QWidget):
         self.flow_title = make_label("", "muted")
         self.card_flow = c = Card("Ablauf eines Updates", self.flow_title)
         self.rows = {}
-        steps = QHBoxLayout(); steps.setSpacing(10); c.lay.addLayout(steps)
+        steps = QHBoxLayout(); steps.setSpacing(10); steps.setContentsMargins(0, 0, 0, 0)
         for i, (key, title, desc) in enumerate(STEPS, 1):
             self.rows[key] = StepRow(i, title, desc); steps.addWidget(self.rows[key], 1, Qt.AlignmentFlag.AlignTop)
+        # Feste Höhe für den Ablauf: so hoch wie eine Kachel mit vollem Detailtext, damit die Karte beim Wechsel der Schritte
+        # und beim Wachsen des Textes nicht wackelt und nichts darunter mitwandert.
+        steps_box = QWidget(); steps_box.setLayout(steps); steps_box.setFixedHeight(StepRow.reserve_hoehe()); c.lay.addWidget(steps_box)
         self.bar = FortschrittsBalken(); c.lay.addWidget(self.bar)
         brow = QHBoxLayout(); c.lay.addLayout(brow)
-        self.live = make_label("", "mono", True); self.live.hide(); brow.addWidget(self.live, 1)
+        self.live = make_label("", "mono", False); self.live.hide(); brow.addWidget(self.live, 1)
+        self.live.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)      # lange Zeile wird gekürzt, wächst nicht in die Höhe
+        self.live.setMinimumHeight(QFontMetrics(self.live.font()).lineSpacing() + 2)
+        sp = self.live.sizePolicy(); sp.setRetainSizeWhenHidden(True); self.live.setSizePolicy(sp)      # Platz bleibt, wenn kein Update läuft
         self.pct = make_label("", "kachelZahl"); self.pct.setStyleSheet("font-size: 16px;"); self.pct.hide(); brow.addWidget(self.pct)
         self.cur_run = None; self.dl_hist = []; self._live_text = ""; self._spin = 0
         self.spinner = QTimer(self); self.spinner.timeout.connect(self.spin_tick); self.spinner.start(110)
