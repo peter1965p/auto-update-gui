@@ -143,3 +143,43 @@ class AbschnittsBalkenTest(unittest.TestCase):
         bild = self.bar.grab().toImage()
         farben = {QColor(bild.pixel(x, 9)).name() for x in (40, 190, 340, 480)}
         self.assertEqual(len(farben), 4)
+
+
+class AurCacheTest(unittest.TestCase):
+    """Das Lauf-Skript räumt den paru-Cache selbst auf: Reste weg, PKGBUILD und Git-Stand bleiben."""
+
+    def funktion(self):
+        import re
+        quelle = (DATEIEN / "auto-update-run").read_text(encoding="utf-8")
+        m = re.search(r"^aur_cache_aufraeumen\(\) \{.*?^\}", quelle, re.S | re.M)
+        self.assertIsNotNone(m)
+        return m.group(0)
+
+    def test_raeumt_reste_auf_und_laesst_pkgbuild_stehen(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            klon = Path(d) / "clone" / "android-studio"
+            klon.mkdir(parents=True)
+            git = lambda *a: subprocess.run(["git", "-C", str(klon), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-q", str(klon)], check=True)
+            (klon / "PKGBUILD").write_text("pkgname=android-studio\n")
+            git("add", "."); git("commit", "-q", "-m", "x")
+            (klon / "alt.tar.gz").write_bytes(b"0" * 3 * 1024 * 1024)
+            (klon / "src").mkdir(); (klon / "src" / "x").write_text("1")
+            (klon / "android-studio-1-1-x86_64.pkg.tar.zst").write_bytes(b"1" * 1024 * 1024)
+            r = subprocess.run(["bash", "-c", self.funktion() + f'\naur_cache_aufraeumen "{Path(d) / "clone"}"'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("AUR-Cache aufgeräumt", r.stdout)
+            self.assertTrue((klon / "PKGBUILD").exists() and (klon / ".git").exists())
+            self.assertFalse((klon / "alt.tar.gz").exists() or (klon / "src").exists())
+            self.assertFalse(list(klon.glob("*.pkg.tar.zst")))
+
+    def test_ohne_cache_ordner_passiert_nichts(self):
+        import subprocess
+        r = subprocess.run(["bash", "-c", self.funktion() + '\naur_cache_aufraeumen /gibt/es/nicht'], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_aufraeumen_laeuft_nach_dem_aur_update_als_aur_benutzer(self):
+        s = (DATEIEN / "auto-update-run").read_text(encoding="utf-8")
+        self.assertLess(s.index("paru -Sua"), s.index("aur_cache_aufraeumen '$AUR_HOME"))
+        self.assertIn('runuser -u "$AUR_USER" -- bash -c "$(declare -f aur_cache_aufraeumen)', s)
