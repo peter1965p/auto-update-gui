@@ -103,7 +103,7 @@ def vorbereiten():
 def main():
     vorbereiten()
     qapp, fenster = anwendung.create()
-    fenster.resize(1700, 1000); fenster.show()
+    fenster.resize(1700, 1040); fenster.show()
     seite = fenster.findChild(updates.UpdatesPage)
     seite.counts["aur"] = 4          # so viele AUR-Updates hat die Vorabprüfung gefunden (die Seite prüft selbst nach und überschreibt es)
     import json
@@ -123,10 +123,12 @@ def main():
                 UHR[0] = PACMAN_DAUER + sek - k
                 seite.poll(); [qapp.processEvents() for _ in range(5)]
             for _ in range(80): seite.bar._tick()      # der Balken zieht sonst erst über die Zeitgeber nach
+            for zeile in seite.rows.values(): zeile.anim.stop(); zeile.setFixedHeight(zeile.ziel_hoehe)    # Ausfahren zu Ende, ohne auf die Zeitgeber zu warten
             fenster.grab().save(os.path.join(ziel, name + ".png"))
         UHR[0] = PACMAN_DAUER + AUR_ENDE + LAB_DAUER + 1            # Lauf fertig: alle Abschnitte in ihren Farben
         seite.bar.set_mode("clear"); seite.render_steps(False, updates.parse_run(journal()), "success")
         for _ in range(80): seite.bar._tick()
+        for zeile in seite.rows.values(): zeile.anim.stop(); zeile.setFixedHeight(zeile.ziel_hoehe)
         [qapp.processEvents() for _ in range(5)]
         fenster.grab().save(os.path.join(ziel, "9-fertig.png"))
         return 0

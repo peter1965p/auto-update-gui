@@ -525,17 +525,45 @@ def timeline_html(r, raw_mode=False):
 
 class StepRow(QFrame):
     """Ein Schritt des Ablaufs als Chip: Rund-Zeichen, Titel, Zustand; Details nur beim aktiven oder fehlgeschlagenen Schritt."""
-    DETAIL_ZEILEN = 4      # so viele Zeilen Detailtext sind eingeplant, mehr wird abgeschnitten
+    DETAIL_ZEILEN = 3      # so viele Zeilen Detailtext sind eingeplant, mehr wird abgeschnitten
+    _hoehen = {}
 
     @classmethod
-    def reserve_hoehe(cls):
-        """Höhe einer Kachel mit vollem Detailtext (Titel, Zustand, DETAIL_ZEILEN Zeilen)."""
-        probe = cls(0, "x", "")
-        probe.set("active", "Läuft", "\n".join(["Zeile"] * cls.DETAIL_ZEILEN))
+    def reserve_hoehe_cached(cls):
+        if "voll" not in cls._hoehen: cls._hoehen["voll"] = cls._messen(True)
+        return cls._hoehen["voll"]
+
+    @classmethod
+    def kompakt_hoehe_cached(cls):
+        if "klein" not in cls._hoehen: cls._hoehen["klein"] = cls._messen(False)
+        return cls._hoehen["klein"]
+
+    @classmethod
+    def _messen(cls, voll):
+        """Höhe einer Probekachel (mit oder ohne vollem Detailtext), ohne selbst Höhen anzufordern."""
+        probe = cls.__new__(cls); QFrame.__init__(probe)
+        probe.setObjectName("schritt")
+        lay = QHBoxLayout(probe); lay.setContentsMargins(12, 10, 14, 10); lay.setSpacing(10)
+        lay.addWidget(PunktBadge("1"), 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout(); col.setSpacing(1)
+        col.addWidget(make_label("x", "rowTitle")); col.addWidget(make_label("Wartet", "stState"))
+        if voll:
+            d = make_label("\n".join(["Zeile"] * cls.DETAIL_ZEILEN), "detail", True); col.addWidget(d)
+        lay.addLayout(col, 1)
         probe.ensurePolished()
-        h = probe.sizeHint().height()
+        h = probe.sizeHint().height() + (4 if voll else 0)
         probe.deleteLater()
-        return h + 4
+        return h
+
+    def fahre(self, auf, animiert=True):
+        """Kachel auf die volle Höhe ausfahren (Schritt ist dran) oder auf die kleine Höhe einfahren."""
+        ziel = self.voll if auf else self.klein
+        if ziel == self.ziel_hoehe: return
+        self.ziel_hoehe = ziel
+        self.anim.stop()
+        if not animiert or not self.isVisible():
+            self.setFixedHeight(ziel); return
+        self.anim.setStartValue(self.height()); self.anim.setEndValue(ziel); self.anim.start()
     def __init__(self, num, title, desc):
         super().__init__()
         self.setObjectName("schritt"); self.num = str(num)
@@ -552,6 +580,10 @@ class StepRow(QFrame):
         lay.addLayout(col, 1)
         self.setToolTip(desc)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.voll, self.klein = StepRow.reserve_hoehe_cached(), StepRow.kompakt_hoehe_cached()
+        self.ziel_hoehe = self.klein; self.setFixedHeight(self.klein)
+        self.anim = QVariantAnimation(self); self.anim.setDuration(240); self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.anim.valueChanged.connect(lambda v: self.setFixedHeight(int(v)))
 
     def set(self, state, text, detail=""):
         glyph = {"done": "✓", "failed": "✕", "off": "–", "active": "●"}.get(state, self.num)
@@ -563,6 +595,7 @@ class StepRow(QFrame):
         set_state(self, state)
         self.clear_actions()
         self.setEnabled(state != "off")
+        self.fahre(state in ("active", "failed"))      # erst wenn der Schritt dran ist, fährt seine Kachel auf
 
     def clear_actions(self):
         for b in self.acts:
@@ -832,11 +865,12 @@ class UpdatesPage(QWidget):
         self.card_flow = c = Card("Ablauf eines Updates", self.flow_title)
         self.rows = {}
         steps = QHBoxLayout(); steps.setSpacing(10); steps.setContentsMargins(0, 0, 0, 0)
+        # Feste Höhe für den Ablauf: so hoch wie die größte Kachel (AUR mit vollem Detailtext). Die Karte bleibt immer so hoch;
+        # jede Kachel ist klein, bis ihr Schritt dran ist, dann fährt sie auf diese Höhe auf (und danach wieder ein).
+        hoehe = StepRow.reserve_hoehe_cached()
         for i, (key, title, desc) in enumerate(STEPS, 1):
             self.rows[key] = StepRow(i, title, desc); steps.addWidget(self.rows[key], 1, Qt.AlignmentFlag.AlignTop)
-        # Feste Höhe für den Ablauf: so hoch wie eine Kachel mit vollem Detailtext, damit die Karte beim Wechsel der Schritte
-        # und beim Wachsen des Textes nicht wackelt und nichts darunter mitwandert.
-        steps_box = QWidget(); steps_box.setLayout(steps); steps_box.setFixedHeight(StepRow.reserve_hoehe()); c.lay.addWidget(steps_box)
+        steps_box = QWidget(); steps_box.setLayout(steps); steps_box.setFixedHeight(hoehe + 6); c.lay.addWidget(steps_box)      # +6: Luft zum Balken
         self.bar = FortschrittsBalken(); c.lay.addWidget(self.bar)
         brow = QHBoxLayout(); c.lay.addLayout(brow)
         self.live = make_label("", "mono", False); self.live.hide(); brow.addWidget(self.live, 1)
@@ -1747,8 +1781,8 @@ class UpdatesPage(QWidget):
         self.manual = force is True
         p = self.selfproc = QProcess(self)
         p.finished.connect(lambda code, _s: self.self_check_done(code, bytes(p.readAllStandardOutput()).decode()))
-        p.start("curl", ["-fsS", "-m", "15", "-H", "Accept: application/vnd.github+json",
-                         f"https://api.github.com/repos/{REPO}/releases/latest"])
+        # Ohne GitHub-API (60 Anfragen/Stunde): Weiterleitung + Versionsliste, 20 Minuten Zwischenspeicher (siehe release_abfrage.py)
+        p.start(sys.executable or "python3", [os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_abfrage.py"), REPO] + (["--frisch"] if force is True else []))
 
     def self_check_done(self, code, out):
         self.selfproc = None

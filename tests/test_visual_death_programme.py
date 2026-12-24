@@ -217,15 +217,75 @@ class FesteHoeheTest(unittest.TestCase):
         common.apply_theme(cls.app)
 
     def test_kachel_mit_langem_detailtext_ist_nicht_hoeher_als_reserviert(self):
-        reserve = updates.StepRow.reserve_hoehe()
+        reserve = updates.StepRow.reserve_hoehe_cached()
         zeile = updates.StepRow(3, "AUR-Pakete aktualisieren", "")
         zeile.resize(380, 400)
         zeile.set("active", "Läuft · 16 Min 22 s", " ".join(["seit 09:36:23 · android-studio: lädt Quellen 90 % · 1,44 GiB von 1,58 GiB"] * 6))
         zeile.ensurePolished()
-        self.assertLessEqual(zeile.detail.maximumHeight(), 4 * zeile.detail.fontMetrics().lineSpacing() + 2)
+        self.assertLessEqual(zeile.detail.maximumHeight(), 3 * zeile.detail.fontMetrics().lineSpacing() + 2)
         self.assertGreater(reserve, 60)
 
     def test_quelltext_reserviert_platz_fuer_ablauf_und_live_zeile(self):
         q = (DATEIEN / "softcenter" / "updates.py").read_text(encoding="utf-8")
-        self.assertIn("steps_box.setFixedHeight(StepRow.reserve_hoehe())", q)
+        self.assertIn("steps_box.setFixedHeight(hoehe + 6)", q)
+        self.assertIn("self.fahre(state in (\"active\", \"failed\"))", q)      # erst wenn der Schritt dran ist, fährt die Kachel auf
         self.assertIn("setRetainSizeWhenHidden(True)", q)
+
+
+    def test_kachel_faehrt_erst_aus_wenn_der_schritt_dran_ist(self):
+        zeile = updates.StepRow(3, "AUR-Pakete aktualisieren", "")
+        klein, voll = zeile.klein, zeile.voll
+        self.assertGreater(voll, klein + 30)
+        self.assertEqual(zeile.height(), klein)                         # wartet: klein
+        zeile.set("idle", "Wartet"); zeile.fahre(False, animiert=False)
+        self.assertEqual(zeile.height(), klein)
+        zeile.set("active", "Läuft", "Detailtext"); zeile.anim.setCurrentTime(zeile.anim.duration()); zeile.fahre(True, animiert=False)
+        self.assertEqual(zeile.height(), voll)                          # dran: auf das Maximum aufgefahren
+        zeile.set("done", "Fertig · 3 s"); zeile.fahre(False, animiert=False)
+        self.assertEqual(zeile.height(), klein)                         # fertig: wieder eingefahren
+
+
+class ReleaseAbfrageTest(unittest.TestCase):
+    """Selbstprüfung von SysUpdate ohne GitHub-API: Weiterleitung, Versionsliste, Zwischenspeicher."""
+
+    def setUp(self):
+        import importlib.util, tempfile
+        spec = importlib.util.spec_from_file_location("release_abfrage", DATEIEN / "softcenter" / "release_abfrage.py")
+        self.ra = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.ra)
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        os.environ["XDG_CACHE_HOME"] = self.tmp.name
+
+    def test_normalfall_braucht_keine_api(self):
+        aufrufe = []
+        def holen(url):
+            aufrufe.append(url)
+            return {"peter1965p/x": {"tag_name": "v1.2.0", "body": "Notizen"}}
+        r = self.ra.abfragen("peter1965p/x", holen=holen, tag_holen=lambda repo: "v1.2.0")
+        self.assertEqual(r["tag_name"], "v1.2.0"); self.assertEqual(r["body"], "Notizen")
+        self.assertEqual(aufrufe, [self.ra.MANIFEST])
+
+    def test_veraltete_versionsliste_liefert_keine_falschen_notizen(self):
+        r = self.ra.abfragen("peter1965p/x", holen=lambda u: {"peter1965p/x": {"tag_name": "v1.1.0", "body": "alt"}}, tag_holen=lambda repo: "v1.2.0")
+        self.assertEqual((r["tag_name"], r["body"]), ("v1.2.0", ""))
+
+    def test_ohne_github_hilft_die_versionsliste_und_zuletzt_die_api(self):
+        r = self.ra.abfragen("peter1965p/x", holen=lambda u: {"peter1965p/x": {"tag_name": "v1.3.0"}}, tag_holen=lambda repo: "")
+        self.assertEqual(r["tag_name"], "v1.3.0")
+        def holen(u):
+            if u == self.ra.MANIFEST: raise OSError("aus")
+            return {"tag_name": "v1.4.0", "html_url": "u", "body": "b"}
+        self.assertEqual(self.ra.abfragen("peter1965p/x", holen=holen, tag_holen=lambda repo: "")["tag_name"], "v1.4.0")
+        def nichts(u): raise OSError("aus")
+        self.assertEqual(self.ra.abfragen("peter1965p/x", holen=nichts, tag_holen=lambda repo: ""), {})
+
+    def test_zwischenspeicher_20_minuten_und_nie_mit_fehler(self):
+        n = []
+        def abfr(repo, **kw): n.append(1); return {"tag_name": "v1.0.0", "html_url": "", "body": ""}
+        self.ra.abfragen = abfr
+        self.ra.mit_zwischenspeicher("peter1965p/x", jetzt=lambda: 1000.0); self.ra.mit_zwischenspeicher("peter1965p/x", jetzt=lambda: 1500.0)
+        self.assertEqual(len(n), 1)                                                            # zweiter Aufruf aus dem Speicher
+        self.ra.mit_zwischenspeicher("peter1965p/x", jetzt=lambda: 1000.0 + self.ra.CACHE_SEKUNDEN + 5); self.assertEqual(len(n), 2)
+        self.ra.mit_zwischenspeicher("peter1965p/x", frisch=True, jetzt=lambda: 1600.0); self.assertEqual(len(n), 3)
+        self.ra.abfragen = lambda repo, **kw: {}
+        self.ra.cache_datei("peter1965p/y").parent.mkdir(parents=True, exist_ok=True)
+        self.ra.mit_zwischenspeicher("peter1965p/y"); self.assertFalse(self.ra.cache_datei("peter1965p/y").exists())
