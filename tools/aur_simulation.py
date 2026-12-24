@@ -105,7 +105,7 @@ def main():
     qapp, fenster = anwendung.create()
     fenster.resize(1700, 1000); fenster.show()
     seite = fenster.findChild(updates.UpdatesPage)
-    seite.counts["aur"] = 4          # so viele AUR-Updates hat die Vorabprüfung gefunden
+    seite.counts["aur"] = 4          # so viele AUR-Updates hat die Vorabprüfung gefunden (die Seite prüft selbst nach und überschreibt es)
     import json
     seite.vd_fertig(0, json.dumps([{"k": k, "name": n, "alt": v, "neu": v, "status": st} for k, n, v, st in (
         ("vdnet", "Visual Death Net", "0.2.9", "aktuell"), ("dbstudio", "Visual Death DB Studio", "0.8.2", "aktuell"),
@@ -117,7 +117,7 @@ def main():
         ziel = sys.argv[sys.argv.index("--bilder") + 1]
         os.makedirs(ziel, exist_ok=True)
         punkte = {"1-download-start": 90, "2-download-mitte": 600, "3-download-ende": 1020, "4-baut": 1050,
-                  "5-zapzap": 1130, "6-angular": 1170, "7-vscode": 1230, "8-programme": 1272}
+                  "5-zapzap": 1130, "6-angular": 1170, "7-vscode": 1230, "8-programme": 1272, "0-dl-95": 1026}
         for name, sek in punkte.items():
             for k in (6, 3, 0):               # drei Abfragen im Abstand: daraus rechnet die Anzeige Tempo und Restzeit
                 UHR[0] = PACMAN_DAUER + sek - k
@@ -135,6 +135,8 @@ def main():
         UHR[0] = (_time.monotonic() - start) * 15
     ticker = QTimer(); ticker.timeout.connect(tick); ticker.start(100)
     poller = QTimer(); poller.timeout.connect(seite.poll); poller.start(1000)
+    # SysUpdate prüft zwischendurch selbst („AUR: alles aktuell“): die Simulation muss davon unabhängig bleiben
+    QTimer.singleShot(0, lambda: None)
     return qapp.exec()
 
 

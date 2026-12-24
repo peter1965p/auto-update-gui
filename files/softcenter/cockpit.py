@@ -355,7 +355,7 @@ class FortschrittsBalken(QWidget):
                     if i == self.seg_aktuell and self.seg_unbestimmt:      # Fortschritt unbekannt: Streifen läuft im Abschnitt weiter
                         sb, ph = breite * .35, (jetzt / 1.8) % 1.0
                         p.setClipRect(QRectF(x0, 0, breite, h))
-                        hell = QColor(fb).lighter(135); p.setBrush(hell)
+                        p.setBrush(QColor(fb))      # gleiche Farbe wie der Abschnitt (AUR: das Violett aus dem Log), nur der Streifen bewegt sich
                         p.drawRoundedRect(QRectF(x0 - sb + ph * (breite + sb), 0, sb, h), h / 2, h / 2)
                         p.setClipPath(self._rund(spur)); p.setBrush(QColor(fb))
             p.setBrush(QColor(0, 0, 0, 150)); p.setPen(Qt.PenStyle.NoPen)     # Trennstriche zwischen den Abschnitten

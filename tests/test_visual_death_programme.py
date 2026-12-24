@@ -4,6 +4,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -68,7 +69,7 @@ class BalkenTest(unittest.TestCase):
 
     def test_aur_gesamtzahl_faellt_auf_die_vorab_gepruefte_zurueck(self):
         quelle = (DATEIEN / "softcenter" / "updates.py").read_text(encoding="utf-8")
-        self.assertIn('total = len(c.rows) or self.counts.get("aur", 0)', quelle)
+        self.assertIn('total = len(c.rows) or aur_plan_anzahl(r) or self.counts.get("aur", 0)', quelle)
 
 
 class AurAnzeigeTest(unittest.TestCase):
@@ -183,3 +184,14 @@ class AurCacheTest(unittest.TestCase):
         s = (DATEIEN / "auto-update-run").read_text(encoding="utf-8")
         self.assertLess(s.index("paru -Sua"), s.index("aur_cache_aufraeumen '$AUR_HOME"))
         self.assertIn('runuser -u "$AUR_USER" -- bash -c "$(declare -f aur_cache_aufraeumen)', s)
+
+
+class AurPlanTest(unittest.TestCase):
+    def test_paketzahl_kommt_aus_den_herunterladen_zeilen(self):
+        zeilen = [("t", "aur", " (1/4) Herunterladen: android-studio-2026.2.3.7-1"), ("t", "aur", " (3/4) Herunterladen: angular-cli-22.3.2-1"),
+                  ("t", "pacman", " (9/9) Herunterladen: nichts-mit-aur"), ("t", "aur", " Erstelle Paket: x")]
+        r = SimpleNamespace(raw=zeilen)
+        self.assertEqual(updates.aur_plan_anzahl(r), 4)
+
+    def test_ohne_zeilen_unbekannt(self):
+        self.assertEqual(updates.aur_plan_anzahl(SimpleNamespace(raw=[])), 0)

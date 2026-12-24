@@ -339,6 +339,15 @@ def quell_groesse(name, url_von=None, holen=None):
     import threading; threading.Thread(target=lauf, daemon=True).start()
     return None
 
+def aur_plan_anzahl(r):
+    """Wie viele AUR-Pakete der laufende Lauf bearbeitet: die größte Zahl aus „(2/4) Herunterladen: …“ im Journal (0 = unbekannt)."""
+    n = 0
+    for _dt, ph, msg in r.raw:
+        if ph == "aur":
+            m = re.search(r"\((\d+)/(\d+)\)\s+(?:Herunterladen|Downloading)", msg)
+            if m: n = max(n, int(m.group(2)))
+    return n
+
 def aur_baut():
     """Paket, das makepkg gerade baut (Arbeitsverzeichnis des laufenden makepkg im paru-Cache), sonst None."""
     try: pids = [p for p in os.listdir("/proc") if p.isdigit()]
@@ -1359,7 +1368,7 @@ class UpdatesPage(QWidget):
             elif cur == "aur" and r.start.get("aur"):
                 # AUR: fertig gebaute Pakete zählen (Pac-Man frisst pro Paket) und wachsende Quell-Downloads anzeigen
                 built, parts = aur_activity(r.start["aur"].timestamp() - 3)
-                total = len(c.rows) or self.counts.get("aur", 0)   # paru nennt den Plan mit --noconfirm nicht: dann gilt die Zahl der vorab geprüften Updates
+                total = len(c.rows) or aur_plan_anzahl(r) or self.counts.get("aur", 0)   # paru nennt den Plan mit --noconfirm nicht: dann zählen die Herunterladen-Zeilen, zuletzt die Vorabprüfung
                 psize = sum(sz for _d, _f, sz in parts)
                 nowt = time.monotonic(); self.dl_hist = [(t, b) for t, b in self.dl_hist if nowt - t < 15] + [(nowt, psize)]
                 (t0, b0) = self.dl_hist[0]; speed = (psize - b0) / (nowt - t0) if nowt - t0 >= 3 else 0
