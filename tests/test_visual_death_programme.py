@@ -195,3 +195,11 @@ class AurPlanTest(unittest.TestCase):
 
     def test_ohne_zeilen_unbekannt(self):
         self.assertEqual(updates.aur_plan_anzahl(SimpleNamespace(raw=[])), 0)
+
+
+class VdFehlertextTest(unittest.TestCase):
+    def test_roher_fehler_wird_verstaendlich(self):
+        self.assertIn("zu viele Anfragen", updates.vd_fehlertext("Fehler: HTTP Error 403: rate limit exceeded"))
+        self.assertEqual(updates.vd_fehlertext("Fehler: <urlopen error timed out>"), "Nicht erreichbar")
+        self.assertIn("Eigene Änderungen", updates.vd_fehlertext("Fehler: eigene Änderungen im Ordner – nichts verändert"))
+        self.assertTrue(updates.vd_fehlertext("Fehler: irgendwas anderes").startswith("Fehler"))

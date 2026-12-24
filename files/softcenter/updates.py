@@ -348,6 +348,14 @@ def aur_plan_anzahl(r):
             if m: n = max(n, int(m.group(2)))
     return n
 
+def vd_fehlertext(status):
+    """Kurzer, verständlicher Text für einen Fehler der Programmprüfung (der volle Text steht im Tooltip)."""
+    s = status.lower()
+    if "403" in s or "rate limit" in s: return "GitHub: zu viele Anfragen – später wieder"
+    if any(w in s for w in ("urlopen", "timed out", "name or service", "network", "http error", "ssl", "connection")): return "Nicht erreichbar"
+    if "eigene änderungen" in s: return "Eigene Änderungen – nicht angefasst"
+    return "Fehler – Details im Tooltip"
+
 def aur_baut():
     """Paket, das makepkg gerade baut (Arbeitsverzeichnis des laufenden makepkg im paru-Cache), sonst None."""
     try: pids = [p for p in os.listdir("/proc") if p.isdigit()]
@@ -1554,8 +1562,8 @@ class UpdatesPage(QWidget):
             z.addWidget(make_label(e["name"]), 1)
             ver = f"{e['alt']} → {e['neu']}" if e["status"] in ("neu", "fertig") and e["alt"] != e["neu"] else (e["alt"] or "–")
             z.addWidget(make_label(ver, "muted"))
-            text, farbe = self.VD_STATUS.get(e["status"], (e["status"], "err"))
-            chip = make_label(text); chip.setStyleSheet(f"color: {theme.get(farbe, theme['muted'])}; font-weight: 600;"); chip.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            text, farbe = self.VD_STATUS.get(e["status"], (vd_fehlertext(e["status"]), "warn" if e["status"].startswith("Fehler") else "err"))
+            chip = make_label(text); chip.setToolTip(e["status"] if e["status"].startswith("Fehler") else ""); chip.setStyleSheet(f"color: {theme.get(farbe, theme['muted'])}; font-weight: 600;"); chip.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             chip.setMinimumWidth(150)
             z.addWidget(chip)
             raster.addWidget(zeile, i // 2, i % 2)
