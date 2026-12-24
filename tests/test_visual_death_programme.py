@@ -107,3 +107,39 @@ class AurAnzeigeTest(unittest.TestCase):
         self.assertEqual(updates.quell_groesse("a.tar.gz", url_von=lambda n: None), 1000)
         self.assertEqual(aufrufe, ["https://x/a"])
         updates._QUELLEN.clear()
+
+
+class AbschnittsBalkenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PyQt6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])      # bleibt für die ganze Klasse bestehen (cfg hängt daran)
+        from softcenter import common
+        if common.ORIG_PAL is None: common.ORIG_PAL = cls.app.palette()
+        common.apply_theme(cls.app)       # das Farbschema muss geladen sein, sonst bricht das Zeichnen ab
+
+    def setUp(self):
+        from softcenter.cockpit import FortschrittsBalken
+        self.bar = FortschrittsBalken()
+
+    def test_jeder_schritt_hat_seine_farbe(self):
+        self.assertEqual(updates.SEG_FARBEN["snapshot"], "#2ecc71")       # grün
+        self.assertEqual(len(set(updates.SEG_FARBEN.values())), 4)        # vier verschiedene Farben
+
+    def test_abschnitte_werden_gemerkt_und_gezaehlt(self):
+        self.bar.set_mode("run")
+        self.bar.set_segmente(["#1", "#2", "#3", "#4"], [1.0, 1.0, 0.5, 0.0], 2, False)
+        for _ in range(80): self.bar._tick()
+        self.assertAlmostEqual(sum(self.bar.seg_gezeigt) / 4, 0.625, places=2)    # 62 %: zwei volle, ein halber von vier
+
+    def test_ohne_abschnitte_bleibt_der_einfache_balken(self):
+        self.bar.set_segmente([], [])
+        self.assertEqual(self.bar.seg_farben, [])
+
+    def test_am_ende_zeigt_jeder_abschnitt_seine_farbe(self):
+        from PyQt6.QtGui import QColor
+        self.bar.resize(600, 18); self.bar.set_mode("clear")
+        self.bar.set_segmente(["#ff0000", "#00ff00", "#0000ff", "#ffff00"], [1.0] * 4, -1, False)
+        bild = self.bar.grab().toImage()
+        farben = {QColor(bild.pixel(x, 9)).name() for x in (40, 190, 340, 480)}
+        self.assertEqual(len(farben), 4)

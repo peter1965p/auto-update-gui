@@ -247,6 +247,8 @@ class FortschrittsBalken(QWidget):
         self.setFixedHeight(18)
         self.lo, self.hi, self.val, self.shown, self.mode = 0, 100, 0, 0.0, "ready"
         self.farbe = None   # Füllfarbe im Lauf (Phase); None = SteelBlue
+        # Abschnitte: je Schritt des Updates ein Stück der Spur in seiner Farbe (Snapshot, System, AUR, Programme)
+        self.seg_farben, self.seg_ziel, self.seg_gezeigt, self.seg_aktuell, self.seg_unbestimmt = [], [], [], -1, False
         self.t0 = time.monotonic()
         self.tm = QTimer(self)
         self.tm.setInterval(33)
@@ -266,6 +268,16 @@ class FortschrittsBalken(QWidget):
     def setValue(self, v):
         self.val = v
 
+    def set_segmente(self, farben, anteile, aktuell=-1, unbestimmt=False):
+        """Balken in Abschnitten: farben/anteile je Schritt (Anteil 0..1 gefüllt), aktuell = laufender Abschnitt,
+        unbestimmt = der laufende Abschnitt hat keinen Wert (gleichmäßiger Streifen). Leere Liste = ein einfacher Balken."""
+        if farben != self.seg_farben:
+            self.seg_gezeigt = [min(a, 1.0) for a in anteile]      # neue Aufteilung: ohne Anlauf zeichnen
+        self.seg_farben, self.seg_ziel = list(farben), [max(0.0, min(1.0, a)) for a in anteile]
+        self.seg_aktuell, self.seg_unbestimmt = aktuell, unbestimmt
+        self.seg_gezeigt = (self.seg_gezeigt + [0.0] * len(farben))[:len(farben)]
+        self.update()
+
     def set_farbe(self, farbe):
         if farbe != self.farbe:
             self.farbe = farbe
@@ -283,6 +295,13 @@ class FortschrittsBalken(QWidget):
         super().hideEvent(e)
 
     def _tick(self):
+        if self.seg_farben:
+            for i, ziel in enumerate(self.seg_ziel):
+                if ziel < self.seg_gezeigt[i] - .3: self.seg_gezeigt[i] = ziel
+                self.seg_gezeigt[i] += (ziel - self.seg_gezeigt[i]) * .15
+                if abs(ziel - self.seg_gezeigt[i]) < .001: self.seg_gezeigt[i] = ziel
+            if self.mode == "run": self.update()
+            return
         ziel = 0.0 if self.indeterminate() else min(1.0, max(0.0, (self.val - self.lo) / (self.hi - self.lo)))
         if ziel < self.shown - .3:
             self.shown = ziel
@@ -299,7 +318,9 @@ class FortschrittsBalken(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         text = self.TEXTE[self.mode]
-        if self.mode == "run" and not self.indeterminate():
+        if self.mode == "run" and self.seg_farben:
+            text = f"{int(100 * sum(self.seg_gezeigt) / len(self.seg_farben))} %"
+        elif self.mode == "run" and not self.indeterminate():
             text = f"{int(self.shown * 100)} %"
         gesamt_w, gesamt_h = self.width(), self.height()
         w = max(40, gesamt_w - self.TEXT_BREITE)
@@ -320,7 +341,28 @@ class FortschrittsBalken(QWidget):
         p.setBrush(farbe)
         p.setClipPath(self._rund(spur))
         jetzt = time.monotonic() - self.t0
-        if self.mode in ("clear", "over"):
+        if self.seg_farben and self.mode in ("run", "clear"):
+            n, luecke = len(self.seg_farben), 3.0
+            breite = (w - luecke * (n - 1)) / n
+            for i, fb in enumerate(self.seg_farben):
+                x0 = i * (breite + luecke)
+                p.setBrush(QColor(fb))
+                if self.mode == "clear":
+                    p.drawRect(QRectF(x0, 0, breite, h))
+                else:
+                    if self.seg_gezeigt[i] > 0:
+                        p.drawRect(QRectF(x0, 0, max(1.0, breite * self.seg_gezeigt[i]), h))
+                    if i == self.seg_aktuell and self.seg_unbestimmt:      # Fortschritt unbekannt: Streifen läuft im Abschnitt weiter
+                        sb, ph = breite * .35, (jetzt / 1.8) % 1.0
+                        p.setClipRect(QRectF(x0, 0, breite, h))
+                        hell = QColor(fb).lighter(135); p.setBrush(hell)
+                        p.drawRoundedRect(QRectF(x0 - sb + ph * (breite + sb), 0, sb, h), h / 2, h / 2)
+                        p.setClipPath(self._rund(spur)); p.setBrush(QColor(fb))
+            p.setBrush(QColor(0, 0, 0, 150)); p.setPen(Qt.PenStyle.NoPen)     # Trennstriche zwischen den Abschnitten
+            for i in range(1, n):
+                p.drawRect(QRectF(i * breite + (i - 1) * luecke, 0, luecke, h))
+            p.setBrush(farbe)
+        elif self.mode in ("clear", "over"):
             p.drawRect(QRectF(0, 0, w, h))
         elif self.mode == "run":
             if self.indeterminate():

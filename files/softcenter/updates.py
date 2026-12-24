@@ -250,6 +250,8 @@ def fmt_size(b):
     return (f"{b / 1024 ** 3:.2f}".replace(".", ",") + " GiB") if b >= 1024 ** 3 else (f"{b / 1024 ** 2:.1f}".replace(".", ",") + " MiB")
 
 AUR_VIOLETT = "#b57bee"   # AUR im Live-Log und in der Leiste
+# Farbe je Schritt im Gesamtbalken: Snapshot grün, System orange, AUR lila, Visual-Death-Programme gelb
+SEG_FARBEN = {"snapshot": "#2ecc71", "pacman": "#ff8a1f", "aur": AUR_VIOLETT, "lab": "#ffd21f"}
 BASIS = 30                # Leiste nach dem Snapshot: 3 % (in Promille)
 _cache_dir = []
 def download_progress(since):
@@ -1188,6 +1190,20 @@ class UpdatesPage(QWidget):
         self.notify("Mirrors", "Mirrors wurden neu bewertet." if ok else f"Mirror-Bewertung fehlgeschlagen ({res}).",
                     QSystemTrayIcon.MessageIcon.Information if ok else QSystemTrayIcon.MessageIcon.Warning)
 
+    def aktive_schritte(self):
+        enabled = {"snapshot": self.conf.get("SNAPSHOT", "1") == "1", "pacman": True, "lab": True, "aur": self.conf.get("AUR") == "1"}
+        return [k for k, _, _ in STEPS if enabled.get(k, True)]
+
+    def bar_abschnitte(self, r, cur):
+        """Gesamtbalken: je Schritt ein Abschnitt in seiner Farbe. Fertige sind voll, der laufende füllt sich nach seinem Stand."""
+        keys = self.aktive_schritte()
+        if cur not in keys: self.bar.set_segmente([], []); return
+        i_cur = keys.index(cur)
+        wert = None if self.bar.indeterminate() else max(0.0, min(1.0, (self.bar.val - self.bar.lo) / (self.bar.hi - self.bar.lo)))
+        anteile = [1.0 if i < i_cur else (wert or 0.0) if i == i_cur else 0.0 for i in range(len(keys))]
+        self.bar.set_segmente([SEG_FARBEN[k] for k in keys], anteile, i_cur,
+                              wert is None or (cur == "aur" and getattr(self, "_baut_jetzt", False)))
+
     def render_steps(self, running, r, result=None):
         """Zeigt den Ablauf: live (running), letzter Lauf (result) oder Vorschau."""
         have = r is not None and bool(r.phases)
@@ -1199,6 +1215,9 @@ class UpdatesPage(QWidget):
             return a, b
         self.bar.set_mode("run" if running else ("over" if result not in (None, "success") and have else
                                                  "clear" if have and result is not None else "ready"))
+        if not running:       # Lauf fertig: alle Abschnitte in ihren Farben, sonst ein einfacher Balken
+            ak = [k for k in keys if enabled.get(k, True)]
+            self.bar.set_segmente([SEG_FARBEN[k] for k in ak], [1.0] * len(ak), -1, False) if self.bar.mode == "clear" else self.bar.set_segmente([], [])
         if running and r is not None:
             cur = r.phases[-1] if r.phases else next((k for k in keys if enabled[k]), "pacman")
             self.flow_title.setText(f"Läuft seit {r.first:%H:%M:%S} · {fmt_dur((now - r.first).total_seconds())}" if r.first else "Läuft gerade")
@@ -1347,12 +1366,13 @@ class UpdatesPage(QWidget):
                 progressing = bool(parts) and (speed > 0 or psize > b0)
                 part = parts[0] if parts else None
                 baut = None if part else aur_baut()
+                self._baut_jetzt = bool(baut)
                 progressing = progressing or bool(baut)        # solange makepkg arbeitet, ist „letzte Ausgabe vor …“ kein Warnzeichen
                 c.dl_live, frac = aur_live_text(built, total, part, speed, quell_groesse(part[1]) if part else None, baut)
                 # Der Balken zeigt dieselbe Zahl wie der Text: beim Laden den Anteil der gerade geladenen Quelle. Wo es keinen
                 # Wert gibt (Bauen, Quelle ohne Größe), läuft der gleichmäßige Streifen – gebaut wird je Paket unterschiedlich lang.
-                if frac is not None:
-                    self.bar.setRange(0, 1000); self.bar.setValue(int(1000 * frac))
+                if total:
+                    self.bar.setRange(0, 1000); self.bar.setValue(int(1000 * min(len(built) + (frac or 0), total) / total))
                 else:
                     self.bar.setRange(0, 0)
                 self.bar.set_farbe(AUR_VIOLETT)
@@ -1366,6 +1386,7 @@ class UpdatesPage(QWidget):
             else:
                 self.bar.setRange(0, 0); self.bar.set_farbe(None)  # unbestimmt
             if not ((cur == "pacman" and c.stage == "download") or cur == "aur"): self.dl_hist = []
+            self.bar_abschnitte(r, cur)
             self.render_steps(True, r)
             act = run_activity(r, cur) if cur else "Starte …"
             age = (DT.now() - r.last).total_seconds() if r.last else 0

@@ -34,6 +34,7 @@ for p, f, gr, tempo, bau in PAKETE:
     ZEITEN.append((p, f, gr, tempo, t, t + gr / tempo, t + gr / tempo + bau)); t += gr / tempo + bau
 AUR_ENDE = t
 PACMAN_DAUER = 9
+LAB_DAUER = 30       # Sekunden für die Visual-Death-Programme
 UHR = [0.0]   # Simulationszeit in Sekunden seit dem Start des Laufs
 
 
@@ -59,7 +60,7 @@ def journal():
     jetzt = datetime.now().replace(microsecond=0)
     start = jetzt - timedelta(seconds=UHR[0])
     z = lambda s: (start + timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%S+0100")
-    zeilen = [(0, "[auto-update] Phase: pacman"), (PACMAN_DAUER - 1, "Starte Systemaktualisierung …")]
+    zeilen = [(0, "[auto-update] Phase: snapshot"), (2, "Snapshot angelegt"), (3, "[auto-update] Phase: pacman"), (PACMAN_DAUER - 1, "Starte Systemaktualisierung …")]
     if UHR[0] >= PACMAN_DAUER:
         zeilen += [(PACMAN_DAUER, "[auto-update] Phase: aur"), (PACMAN_DAUER, "== AUR-Update (als peter) =="),
                    (PACMAN_DAUER + 1, ":: Lade PKGBUILDS herunter…")]
@@ -69,7 +70,8 @@ def journal():
             if aur_t() >= dl_ende: zeilen.append((PACMAN_DAUER + dl_ende, f"==> Quellen entpacken: {p}"))
             if aur_t() >= bau_ende: zeilen.append((PACMAN_DAUER + bau_ende, f"==> Fertig: {p}"))
     if aur_t() >= AUR_ENDE:
-        zeilen += [(PACMAN_DAUER + AUR_ENDE, "[auto-update] Phase: lab"), (PACMAN_DAUER + AUR_ENDE + 5, "[auto-update] Phase: done")]
+        zeilen += [(PACMAN_DAUER + AUR_ENDE, "[auto-update] Phase: lab"), (PACMAN_DAUER + AUR_ENDE + 1, "Visual Death Net: 0.2.9 · aktuell"),
+                   (PACMAN_DAUER + AUR_ENDE + LAB_DAUER, "[auto-update] Phase: done")]
     return "\n".join(f"{z(s)} itlab systemd-inhibit[1]: {m}" for s, m in zeilen if s <= UHR[0] + .001)
 
 
@@ -83,7 +85,7 @@ def vorbereiten():
     echt = updates.sh
     def sh(*cmd):
         if cmd[:2] == ("systemctl", "is-active") and "auto-update.service" in cmd:
-            return SimpleNamespace(stdout="activating\n" if UHR[0] < PACMAN_DAUER + AUR_ENDE + 5 else "inactive\n", returncode=0, stderr="")
+            return SimpleNamespace(stdout="activating\n" if UHR[0] < PACMAN_DAUER + AUR_ENDE + LAB_DAUER else "inactive\n", returncode=0, stderr="")
         return echt(*cmd)
     updates.sh = sh
     updates.UpdatesPage.fetch_run = lambda self: updates.parse_run(journal())
@@ -99,13 +101,18 @@ def main():
         ziel = sys.argv[sys.argv.index("--bilder") + 1]
         os.makedirs(ziel, exist_ok=True)
         punkte = {"1-download-start": 90, "2-download-mitte": 600, "3-download-ende": 1020, "4-baut": 1050,
-                  "5-zapzap": 1130, "6-angular": 1170, "7-vscode": 1230}
+                  "5-zapzap": 1130, "6-angular": 1170, "7-vscode": 1230, "8-programme": 1272}
         for name, sek in punkte.items():
             for k in (6, 3, 0):               # drei Abfragen im Abstand: daraus rechnet die Anzeige Tempo und Restzeit
                 UHR[0] = PACMAN_DAUER + sek - k
                 seite.poll(); [qapp.processEvents() for _ in range(5)]
             for _ in range(80): seite.bar._tick()      # der Balken zieht sonst erst über die Zeitgeber nach
             fenster.grab().save(os.path.join(ziel, name + ".png"))
+        UHR[0] = PACMAN_DAUER + AUR_ENDE + LAB_DAUER + 1            # Lauf fertig: alle Abschnitte in ihren Farben
+        seite.bar.set_mode("clear"); seite.render_steps(False, updates.parse_run(journal()), "success")
+        for _ in range(80): seite.bar._tick()
+        [qapp.processEvents() for _ in range(5)]
+        fenster.grab().save(os.path.join(ziel, "9-fertig.png"))
         return 0
     start = _time.monotonic()
     def tick():
